@@ -182,7 +182,7 @@
     var inp = el('input', 'at-input');
     inp.id = 'atSearch';
     inp.type = 'search';
-    inp.placeholder = '이름 검색 (예: 김은실)';
+    inp.placeholder = '이름 검색 (예: 홍길동)';
     hero.appendChild(inp);
     body.appendChild(hero);
 
