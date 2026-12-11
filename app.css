@@ -109,7 +109,7 @@ html[data-theme="dark"] .btn.primary{background:#e9f5ee;color:#132e24}
 .fineprint{margin:24px 4px 10px;color:var(--ink3);font-size:11px;line-height:1.7}
 .fineprint p{margin:2px 0}
 /* 교회 로고 명패 (밝은 카드라 어두운 테마에서도 글자가 묻히지 않는다) */
-.brandmark{margin:26px 0 16px;padding:16px 18px 14px;background:#fff;border:1px solid var(--line);
+.brandmark{margin:26px auto 16px;max-width:400px;padding:16px 18px 14px;background:#fff;border:1px solid var(--line);
   border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:12px}
 .brandmark .bm-ko{width:min(232px,76%);height:auto;display:block}
 .brandmark .bm-sep{width:34px;height:3px;border-radius:99px;background:#e8305a;opacity:.4}
