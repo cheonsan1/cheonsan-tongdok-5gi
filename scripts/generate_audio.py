@@ -12,7 +12,7 @@
 본문: 대한성서공회 개역개정(korbibReadpage.php)을 서버에서 직접 받아 씁니다.
 파일 이름: GAE_<책코드>_<장3자리>_<f|m>.mp3   예) GAE_GEN_001_f.mp3
 """
-import argparse, asyncio, html, json, os, re, subprocess, sys, time
+import argparse, asyncio, html, json, os, re, shutil, subprocess, sys, tempfile, time
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,12 +27,64 @@ def get(url, timeout=40):
 
 
 def clean(frag):
-    frag = re.sub(r'<div[^>]*id="D_[^"]*"[^>]*>[\s\S]*?</div>', '', frag)
-    frag = re.sub(r'<a[^>]*class="comment"[\s\S]*?</a>', '', frag)
+    # 각주: id="D_…" · id='D_…' · id=D_… 모두 제거 (앱 app.js와 같은 규칙)
+    frag = re.sub(r"<div[^>]*id\s*=\s*[\"']?D_[^\s\"'>]*[\"']?[^>]*>[\s\S]*?</div>", '', frag, flags=re.I)
+    # 각주 링크: class="comment" · class='comment' · class=comment
+    frag = re.sub(r"<a[^>]*class\s*=\s*[\"']?comment[\"']?[^>]*>[\s\S]*?</a>", '', frag, flags=re.I)
     frag = re.sub(r'<font[^>]*>\s*</font>', '', frag)
     frag = re.sub(r'<[^>]+>', '', frag)
     frag = html.unescape(frag).replace('\u00a0', ' ')
     return re.sub(r'\s+', ' ', frag).strip()
+
+
+# ── 읽기(낭독) 다듬기 ───────────────────────────────
+# 장 제목 숫자를 한자어로 읽히게 (1장 → 일 장). '한 장'으로 잘못 읽는 문제 방지.
+_KO_DIGIT = '영일이삼사오육칠팔구'
+_KO_TEN = ['', '십', '백']
+
+
+def ko_num(n):
+    """1~999를 한자어 읽기로: 1→일, 10→십, 11→십일, 150→백오십"""
+    n = int(n)
+    if n == 0:
+        return '영'
+    s, pos = '', 0
+    while n > 0:
+        d = n % 10
+        if d:
+            s = (_KO_DIGIT[d] if d != 1 or pos == 0 else '') + _KO_TEN[pos] + s
+        n //= 10
+        pos += 1
+    return s
+
+
+# 발음 보정 (표기 → 실제 발음에 가깝게)
+PRON = [
+    ('뭍을', '무틀'), ('뭍에', '무테'), ('뭍이', '무치'), ('뭍은', '무튼'),
+    ('밭을', '바틀'), ('밭에', '바테'), ('밭이', '바치'),
+]
+# ~더라 / ~니라 / ~시되 뒤에 마디 쉼표
+PHRASE_END = re.compile(r'(더라|니라|시되)(\s|$)')
+
+
+def speech_text(verse):
+    """한 절을 낭독용 문장으로 다듬는다."""
+    t = verse
+    for a, b in PRON:
+        t = t.replace(a, b)
+    t = PHRASE_END.sub(r'\1, ', t)
+    t = re.sub(r'\s+', ' ', t).strip()
+    if t and t[-1] not in '.?!,':
+        t += '.'
+    return t
+
+
+def silence_file(path, seconds):
+    """무음 mp3 한 개 만들기 (ffmpeg anullsrc)."""
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi',
+                    '-i', 'anullsrc=r=24000:cl=mono', '-t', f'{seconds:.2f}',
+                    '-c:a', 'libmp3lame', '-b:a', '32k', path], check=True)
+    return path
 
 
 def fetch_chapter(book_bsk, chap):
@@ -61,9 +113,9 @@ def fetch_chapter(book_bsk, chap):
     return verses
 
 
-async def synth(text, voice, path):
+async def synth(text, voice, path, rate='-10%'):
     import edge_tts
-    comm = edge_tts.Communicate(text, voice)
+    comm = edge_tts.Communicate(text, voice, rate=rate)
     await comm.save(path)
 
 
@@ -72,6 +124,36 @@ def reencode(src, bitrate):
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', src, '-ac', '1', '-ar', '24000',
                     '-b:a', bitrate, tmp], check=True)
     os.replace(tmp, src)
+
+
+async def build_chapter(label, verses, voice, path, tmpdir, rate='-10%',
+                        pause_title=0.95, pause_verse=0.65, bitrate='32k'):
+    """제목 → 무음 → 절마다 무음 을 이어 붙여 한 장 MP3를 만든다."""
+    os.makedirs(tmpdir, exist_ok=True)
+    sil_t = os.path.join(tmpdir, 'sil_title.mp3')
+    sil_v = os.path.join(tmpdir, 'sil_verse.mp3')
+    silence_file(sil_t, pause_title)
+    silence_file(sil_v, pause_verse)
+
+    parts = []
+    p0 = os.path.join(tmpdir, 'title.mp3')
+    await synth(label, voice, p0, rate)
+    parts.append(p0)
+    if pause_title > 0:
+        parts.append(sil_t)
+    for i, v in enumerate(verses, 1):
+        pv = os.path.join(tmpdir, f'v{i:03d}.mp3')
+        await synth(speech_text(v), voice, pv, rate)
+        parts.append(pv)
+        if pause_verse > 0 and i < len(verses):
+            parts.append(sil_v)
+
+    lst = os.path.join(tmpdir, 'list.txt')
+    with open(lst, 'w', encoding='utf-8') as f:
+        for p in parts:
+            f.write("file '%s'\n" % p.replace("'", "'\\''"))
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0',
+                    '-i', lst, '-ac', '1', '-ar', '24000', '-b:a', bitrate or '32k', path], check=True)
 
 
 def load_plan():
@@ -107,6 +189,9 @@ def main():
     ap.add_argument('--base', default='https://github.com/cheonsan1/cheonsan-tongdok-5gi/releases/download/audio-v1/')
     ap.add_argument('--sleep', type=float, default=0.2)
     ap.add_argument('--workers', type=int, default=4)
+    ap.add_argument('--rate', default='-10%', help='낭독 속도 (기본 -10%%)')
+    ap.add_argument('--pause-title', type=float, default=0.95, help='제목 뒤 무음(초)')
+    ap.add_argument('--pause-verse', type=float, default=0.65, help='절 사이 무음(초)')
     args = ap.parse_args()
 
     plan = load_plan()
@@ -141,7 +226,7 @@ def main():
     texts = {}
     for n, (code, chap) in enumerate(todo, 1):
         try:
-            texts[(code, chap)] = '\n'.join(fetch_chapter(bm[code]['bsk'], chap))
+            texts[(code, chap)] = fetch_chapter(bm[code]['bsk'], chap)
         except Exception as e:
             print(f'[{n}/{len(todo)}] {bm[code]["ko"]} {chap}장 본문 실패: {e}', flush=True)
             failed.append((code, chap, 'fetch'))
@@ -149,14 +234,14 @@ def main():
 
     from concurrent.futures import ThreadPoolExecutor
     jobs = []
-    for (code, chap), text in texts.items():
+    for (code, chap), verses in texts.items():
         for v in voices:
             name = f'GAE_{code}_{chap:03d}_{v}.mp3'
             path = os.path.join(args.out, name)
             if args.skip_existing and os.path.exists(path) and os.path.getsize(path) > 2000:
                 made.append(f'{code}.{chap}')
                 continue
-            jobs.append((code, chap, v, name, path, text))
+            jobs.append((code, chap, v, name, path, verses))
     print(f'합성 {len(jobs)}개 (동시 {args.workers})', flush=True)
 
     async def run_all():
@@ -166,12 +251,14 @@ def main():
         pool = ThreadPoolExecutor(max_workers=2)
 
         async def one(job):
-            code, chap, v, name, path, text = job
+            code, chap, v, name, path, verses = job
             async with sem:
+                tmpdir = tempfile.mkdtemp(prefix=f'{code}{chap:03d}{v}_')
                 try:
-                    await synth(text, VOICES[v], path)
-                    if args.bitrate:
-                        await loop.run_in_executor(pool, reencode, path, args.bitrate)
+                    label = f"{bm[code]['ko']} {ko_num(chap)} 장."
+                    await build_chapter(label, verses, VOICES[v], path, tmpdir,
+                                        rate=args.rate, pause_title=args.pause_title,
+                                        pause_verse=args.pause_verse, bitrate=args.bitrate)
                     done['n'] += 1
                     made.append(f'{code}.{chap}')
                     print(f'[{done["n"]}/{len(jobs)}] {bm[code]["ko"]} {chap}장 {v} → {name} '
@@ -179,6 +266,8 @@ def main():
                 except Exception as e:
                     print(f'[{code} {chap} {v}] 합성 실패: {e}', flush=True)
                     failed.append((code, chap, f'tts-{v}'))
+                finally:
+                    shutil.rmtree(tmpdir, ignore_errors=True)
         await asyncio.gather(*[one(j) for j in jobs])
         pool.shutdown()
 

@@ -1,0 +1,907 @@
+/* 천산 성경통독 — 출석·누적완독·필사노트 화면 (attend.js)
+ * 서버: Google Apps Script 웹앱(JSONP) · 기록: 구글 시트 + 드라이브
+ */
+(function () {
+  'use strict';
+
+  var API = 'https://script.google.com/macros/s/AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw/exec';
+
+  var LS_ME = 'td5.me.v1';        // {name, team}
+  var LS_ROSTER = 'td5.roster.v1'; // {ts, cohort, list}
+  var LS_ADMIN = 'td5.admin.v1';   // {token, exp}
+  var LS_QUEUE = 'td5.queue.v1';   // 미전송 체크
+
+  var A = {
+    roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
+    me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
+    view: 'home', admin: null, adminTab: 'today', team: '', adminRange: 'today',
+    pending: false
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = txt;
+    return e;
+  }
+  function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function parseISO(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function md(d) { return (d.getMonth() + 1) + '/' + d.getDate(); }
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
+  }
+
+  /* ── JSONP ───────────────────────────── */
+  var seq = 0;
+  function b64url(str) {
+    var b = btoa(unescape(encodeURIComponent(str)));
+    return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function api(action, payload, waitMs) {
+    return new Promise(function (resolve, reject) {
+      var cb = 'td5cb' + (++seq) + '_' + Date.now();
+      var s = document.createElement('script');
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        cleanup();
+        reject(new Error('서버 응답이 없습니다. 잠시 뒤 다시 시도해 주세요.'));
+      }, waitMs || 25000);
+      function cleanup() {
+        clearTimeout(timer);
+        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+        if (s.parentNode) s.parentNode.removeChild(s);
+      }
+      window[cb] = function (data) {
+        if (done) return;
+        done = true;
+        cleanup();
+        resolve(data);
+      };
+      var q = 'action=' + encodeURIComponent(action);
+      if (payload) q += '&p=' + b64url(JSON.stringify(payload));
+      s.src = API + '?' + q + '&cb=' + cb + '&_=' + Date.now();
+      s.onerror = function () {
+        if (done) return;
+        done = true;
+        cleanup();
+        reject(new Error('서버에 연결하지 못했습니다.'));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  /* ── 날짜: 주일(일요일) 제외 150일 ───────── */
+  function planDates(startISO, total) {
+    var out = [], d = parseISO(startISO) || parseISO('2027-01-04'), guard = 0;
+    while (out.length < (total || 150) && guard++ < 1000) {
+      if (d.getDay() !== 0) out.push(new Date(d.getTime()));
+      d.setDate(d.getDate() + 1);
+    }
+    return out;
+  }
+  function dayForToday() {
+    var dates = planDates(A.startISO, A.total);
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    for (var i = 0; i < dates.length; i++) {
+      if (iso(dates[i]) === iso(t)) return { day: i + 1, date: dates[i], mode: 'plan' };
+    }
+    var last = null;
+    for (var j = 0; j < dates.length; j++) if (dates[j] < t) last = { day: j + 1, date: dates[j], mode: 'sunday' };
+    if (last) return last;
+    return { day: 0, date: dates[0], mode: 'before' };
+  }
+
+  /* ── 통독표(범위 표시용) ───────────────── */
+  var PLAN = null;
+  function loadPlan() {
+    if (PLAN) return Promise.resolve(PLAN);
+    return fetch('data/plan.json').then(function (r) { return r.json(); }).then(function (p) {
+      PLAN = p; return p;
+    }).catch(function () { return null; });
+  }
+  function rangeLabel(day) {
+    if (!PLAN || !PLAN.days || !day) return '';
+    var d = PLAN.days[day - 1];
+    return d ? d.label : '';
+  }
+
+  /* ── 상태 읽기 ───────────────────────── */
+  function refreshRoster() {
+    return api('roster').then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '명단을 불러오지 못했습니다');
+      A.cohort = r.cohort || A.cohort;
+      A.total = r.total || A.total;
+      A.roster = r.list || [];
+      save(LS_ROSTER, { ts: Date.now(), cohort: A.cohort, list: A.roster });
+      return r;
+    });
+  }
+  function refreshMe() {    if (!A.me) return Promise.resolve(null);
+    return api('me', { name: A.me.name }).then(function (r) {
+      if (r && r.ok) {
+        A.mine = r;
+        A.me.team = r.team || A.me.team;
+        save(LS_ME, A.me);
+      } else if (r && !r.ok && /명단에 없/.test(String(r.error))) {
+        A.mine = null;
+      }
+      return r;
+    });
+  }
+
+  /* ── 화면 틀 ─────────────────────────── */
+  function openPane() {
+    loadPlan();
+    $('attendPane').classList.add('open');
+    $('attendPane').setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    A.me = load(LS_ME, null);
+    var cached = load(LS_ROSTER, null);
+    if (cached && cached.list) { A.roster = cached.list; A.cohort = cached.cohort || A.cohort; }
+    A.view = A.me ? 'home' : 'pick';
+    render();
+    var tasks = [];
+    tasks.push(refreshRoster().catch(function () { return null; }));
+    if (A.me) tasks.push(refreshMe().catch(function () { return null; }));
+    Promise.all(tasks).then(function () {
+      if (A.mine && A.mine.days) { /* done */ }
+      render();
+      flushQueue();
+    });
+  }
+  function closePane() {
+    $('attendPane').classList.remove('open');
+    $('attendPane').setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+  }
+
+  function setHead(sub) {
+    $('atSub').textContent = sub || '';
+  }
+
+  function render() {
+    var body = $('atBody');
+    body.innerHTML = '';
+    var t = dayForToday();
+    var sub = A.cohort + ' · 오늘 ' + (t.day ? t.day + '일차' : '개강 전');
+    setHead(sub);
+
+    if (A.view === 'pick') return renderPick(body, t);
+    if (A.view === 'admin') return renderAdmin(body, t);
+    return renderHome(body, t);
+  }
+
+  /* ── 이름 선택 ───────────────────────── */
+  function renderPick(body, t) {
+    var hero = el('section', 'at-hero');
+    hero.appendChild(el('h2', null, '내 이름을 골라 주세요'));
+    hero.appendChild(el('p', 'at-hero-sub', '한 번 고르면 이 기기에 저장됩니다. 다음부터는 바로 출석할 수 있어요.'));
+    var inp = el('input', 'at-input');
+    inp.id = 'atSearch';
+    inp.type = 'search';
+    inp.placeholder = '이름 검색 (예: 김은실)';
+    hero.appendChild(inp);
+    var chips = el('div', 'at-chips');
+    chips.id = 'atTeams';
+    hero.appendChild(chips);
+    body.appendChild(hero);
+
+    var listBox = el('div', 'at-list');
+    listBox.id = 'atNames';
+    body.appendChild(listBox);
+
+    var teams = [];
+    A.roster.forEach(function (m) { if (m.t && teams.indexOf(m.t) < 0) teams.push(m.t); });
+    teams.sort();
+    var all = el('button', 'at-chip' + (A.team ? '' : ' on'), '전체');
+    all.onclick = function () { A.team = ''; render(); };
+    chips.appendChild(all);
+    teams.forEach(function (tm) {
+      var b = el('button', 'at-chip' + (A.team === tm ? ' on' : ''), tm);
+      b.onclick = function () { A.team = tm; render(); };
+      chips.appendChild(b);
+    });
+
+    function drawNames(q) {
+      listBox.innerHTML = '';
+      if (!A.roster.length) {
+        listBox.appendChild(el('p', 'at-empty', '명단을 불러오는 중입니다…'));
+        return;
+      }
+      var items = A.roster.filter(function (m) {
+        if (A.team && m.t !== A.team) return false;
+        if (q && m.n.indexOf(q) < 0) return false;
+        return true;
+      });
+      if (!items.length) {
+        listBox.appendChild(el('p', 'at-empty', '해당하는 이름이 없습니다. 관리자에게 명단 등록을 부탁해 주세요.'));
+        return;
+      }
+      items.forEach(function (m) {
+        var b = el('button', 'at-name-row');
+        var n = el('div', 'at-nm');
+        n.appendChild(el('b', null, m.n));
+        n.appendChild(el('span', null, m.t || '미배정'));
+        b.appendChild(n);
+        if (m.c) b.appendChild(el('span', 'at-juju', m.c + '독'));
+        b.onclick = function () { choose(m); };
+        listBox.appendChild(b);
+      });
+    }
+    drawNames('');
+    if (inp) inp.addEventListener('input', function () { drawNames(this.value.trim()); });
+  }
+
+  function choose(m) {
+    A.me = { name: m.n, team: m.t || '' };
+    save(LS_ME, A.me);
+    A.view = 'home';
+    A.mine = null;
+    render();
+    refreshMe().then(function () { render(); flushQueue(); }).catch(function () {});
+  }
+
+  /* ── 내 출석 ─────────────────────────── */
+  function renderHome(body, t) {
+    var me = A.me;
+    if (!me) { A.view = 'pick'; return renderPick(body, t); }
+    var m = A.mine;
+
+    var hero = el('section', 'at-hero at-me');
+    var top = el('div', 'at-me-top');
+    var nm = el('div', 'at-name');
+    nm.appendChild(el('b', null, me.name));
+    nm.appendChild(el('span', 'at-team', m ? (m.team || '미배정') : (me.team || '')));
+    top.appendChild(nm);
+    var juju = m ? m.juju : 0;
+    if (juju > 0) top.appendChild(el('span', 'at-badge', juju + '독 완료'));
+    hero.appendChild(top);
+
+    var done = m ? m.done : 0;
+    var total = m ? m.total : A.total;
+    var pct = Math.round(done / total * 1000) / 10;
+    var row = el('div', 'at-stat');
+    row.appendChild(el('span', null, '완독일수'));
+    row.appendChild(el('b', null, done + ' / ' + total + '일'));
+    hero.appendChild(row);
+    var bar = el('div', 'bar');
+    var barI = el('i');
+    barI.style.width = pct + '%';
+    bar.appendChild(barI);
+    hero.appendChild(bar);
+    hero.appendChild(el('div', 'at-pct', '진도율 ' + pct + '%'));
+
+    hero.appendChild(checkBlock(t));
+    body.appendChild(hero);
+
+    body.appendChild(noteCard(t));
+    body.appendChild(myDaysCard(m));
+    body.appendChild(recentNotesCard());
+
+    // 설정 줄
+    var foot = el('section', 'at-card at-foot');
+    var b1 = el('button', 'at-link', '이름 바꾸기');
+    b1.onclick = function () { A.view = 'pick'; A.me = null; save(LS_ME, null); render(); };
+    var b2 = el('button', 'at-link', '관리자');
+    b2.onclick = function () { openAdmin(); };
+    foot.appendChild(b1); foot.appendChild(b2);
+    body.appendChild(foot);
+  }
+
+  function checkBlock(t) {
+    var m = A.mine;
+    var box = el('div', 'at-check');
+    var isDone = false;
+    if (m && t.day && m.days) isDone = m.days.indexOf(t.day) >= 0;
+    if (t.mode === 'before') {
+      box.appendChild(el('div', 'at-note', '개강 전입니다. ' + t.date.getFullYear() + '년 ' + (t.date.getMonth() + 1) + '월 ' + t.date.getDate() + '일부터 시작합니다.'));
+      return box;
+    }
+    if (!t.day) { box.appendChild(el('div', 'at-note', '통독 기간이 끝났습니다.')); return box; }
+    var btn = el('button', 'at-main-btn' + (isDone ? ' done' : ''), isDone ? '✓ 오늘 완독 완료' : '오늘 완독 체크');
+    btn.onclick = function () { toggleCheck(t, btn); };
+    box.appendChild(btn);
+    var lbl = t.day + '일차 · ' + (t.date.getMonth() + 1) + '월 ' + t.date.getDate() + '일 (' + WD[t.date.getDay()] + ')';
+    if (t.mode === 'sunday') lbl = '주일입니다 · 지난 ' + md(t.date) + '(' + WD[t.date.getDay()] + ') 분';
+    box.appendChild(el('div', 'at-note', lbl));
+     return box;
+  }
+
+  function toggleCheck(t, btn) {
+    if (!A.me || !t.day) return;
+    var m = A.mine || { days: [] };
+    var on = !(m.days && m.days.indexOf(t.day) >= 0);
+    btn.disabled = true;
+    btn.textContent = on ? '기록 중…' : '취소 중…';
+    api(on ? 'check' : 'uncheck', {
+      name: A.me.name, team: A.me.team || '', day: t.day, date: iso(t.date)
+    }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '기록하지 못했습니다');
+      if (!A.mine) A.mine = { days: [], done: 0, total: A.total, juju: 0 };
+      A.mine.days = A.mine.days || [];
+      if (on) { if (A.mine.days.indexOf(t.day) < 0) A.mine.days.push(t.day); A.mine.days.sort(function (a, b) { return a - b; }); }
+      else A.mine.days = A.mine.days.filter(function (d) { return d !== t.day; });
+      A.mine.done = A.mine.days.length;
+      A.mine.juju = r.juju != null ? r.juju : A.mine.juju;
+      // 기수 완독! 안내
+      if (r.credited) toast('🎉 ' + A.mine.juju + '독 완료! 누적 기록에 남았습니다');
+      else toast(on ? t.day + '일차 완독을 기록했습니다' : t.day + '일차 기록을 취소했습니다');
+      render();
+    }).catch(function (e) {
+      btn.disabled = false;
+      render();
+      queueAdd({ name: A.me.name, team: A.me.team || '', day: t.day, date: iso(t.date), on: on });
+      toast('연결이 불안정해 저장함에 담아 두었습니다. 다시 시도합니다.');
+    });
+  }
+
+  /* ── 필사노트 ───────────────────────── */
+  function noteCard(t) {
+    var sec = el('section', 'at-card');
+    sec.appendChild(el('h3', null, '필사노트 올리기'));
+    sec.appendChild(el('p', 'at-hint', '사진이나 PDF를 올리면 구글 드라이브 「천산 성경통독 / ' + A.me.name + '」 폴더에 저장되고, 시트에도 기록됩니다.'));
+    var inp = el('input');
+    inp.type = 'file';
+    inp.accept = 'image/*,application/pdf';
+    inp.id = 'atFile';
+    inp.style.display = 'none';
+    var btn = el('button', 'at-soft-btn', '사진 · PDF 선택');
+    btn.onclick = function () { inp.click(); };
+    var state = el('div', 'at-upload');
+    state.id = 'atUpload';
+    inp.onchange = function () { if (this.files && this.files[0]) upload(this.files[0], t, state); };
+    sec.appendChild(inp); sec.appendChild(btn); sec.appendChild(state);
+    return sec;
+  }
+
+  function resizeImage(file, maxSide, quality) {
+    return new Promise(function (resolve) {
+      if (!/^image\//.test(file.type)) return resolve(file);
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height;
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        if (scale >= 1 && file.size < 1.2e6) { URL.revokeObjectURL(url); return resolve(file); }
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) {
+          URL.revokeObjectURL(url);
+          if (!blob) return resolve(file);
+          resolve(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }));
+        }, 'image/jpeg', quality || 0.86);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+
+  function fileToBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var s = String(fr.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      fr.onerror = function () { reject(new Error('파일을 읽지 못했습니다')); };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function upload(file, t, stateEl) {
+    var maxBytes = 8 * 1024 * 1024;
+    var key = 'u' + Date.now() + Math.floor(Math.random() * 1000);
+    stateEl.textContent = '준비 중…';
+    resizeImage(file, 1800, 0.86).then(function (f) {
+      if (f.size > maxBytes) throw new Error('파일이 너무 큽니다 (8MB 이하). 사진은 자동으로 줄이지만 PDF는 8MB 이하만 올릴 수 있습니다.');
+      stateEl.textContent = '올리는 중… (창을 닫지 마세요)';
+      return fileToBase64(f).then(function (b64) {
+        var payload = {
+          action: 'upload', key: key, name: A.me.name, team: A.me.team || '',
+          day: t.day || '', range: rangeLabel(t.day),
+          filename: f.name || ('필사_' + A.me.name + '.jpg'),
+          mime: f.type || 'application/octet-stream', data: b64
+        };
+        return fetch(API, {
+          method: 'POST', mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+      });
+    }).then(function () { return pollUpload(key, 0, stateEl); })
+      .catch(function (e) {
+        stateEl.textContent = '';
+        toast(e.message || '업로드에 실패했습니다');
+      });
+  }
+
+  function pollUpload(key, n, stateEl) {
+    return api('uploadStatus', { key: key }).then(function (r) {
+      if (r && r.ok) {
+        stateEl.innerHTML = '';
+        stateEl.appendChild(el('div', 'at-ok', '✓ 드라이브에 저장되었습니다'));
+        var a = el('a', 'at-link', '파일 열기');
+        a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
+        stateEl.appendChild(a);
+        toast('필사노트를 저장했습니다');
+        return r;
+      }
+      if (r && r.error) throw new Error(r.error);
+      if (n > 24) throw new Error('저장이 지연되고 있습니다. 잠시 뒤 필사노트 기록을 확인해 주세요.');
+      return new Promise(function (res) { setTimeout(res, 2500); }).then(function () { return pollUpload(key, n + 1, stateEl); });
+    });
+  }
+
+  function myDaysCard(m) {
+    var sec = el('section', 'at-card');
+    sec.appendChild(el('h3', null, '내 완독 기록'));
+    if (!m || !m.days || !m.days.length) {
+      sec.appendChild(el('p', 'at-hint', '아직 기록이 없습니다. 오늘 분을 읽고 위 버튼을 눌러 주세요.'));
+      return sec;
+    }
+    sec.appendChild(el('p', 'at-hint', '완독 ' + m.days.length + '일 · 최근 기록부터'));
+    var wrap = el('div', 'at-days');
+    m.days.slice().reverse().slice(0, 60).forEach(function (d) {
+      wrap.appendChild(el('span', 'at-day', d));
+    });
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  function recentNotesCard() {
+    var sec = el('section', 'at-card');
+    sec.appendChild(el('h3', null, '최근 필사노트'));
+    var box = el('div', 'at-notes');
+    box.id = 'atNotes';
+    box.appendChild(el('p', 'at-hint', '불러오는 중…'));
+    sec.appendChild(box);
+    api('notes', { limit: 5 }).then(function (r) {
+      box.innerHTML = '';
+      if (!r || !r.ok || !r.list || !r.list.length) {
+        box.appendChild(el('p', 'at-hint', '아직 올린 필사노트가 없습니다.'));
+        return;
+      }
+      r.list.forEach(function (n) {
+        var row = el('div', 'at-note-row');
+        row.appendChild(el('b', null, n.name));
+        row.appendChild(el('span', null, (n.day || '') + (n.range ? ' · ' + n.range : '') + ' · ' + n.at));
+        if (n.url) {
+          var a = el('a', 'at-link', '열기');
+          a.href = n.url; a.target = '_blank'; a.rel = 'noopener';
+          row.appendChild(a);
+        }
+        box.appendChild(row);
+      });
+    }).catch(function () { box.innerHTML = ''; box.appendChild(el('p', 'at-hint', '불러오지 못했습니다.')); });
+    return sec;
+  }
+
+  /* ── 미전송 큐 ───────────────────────── */
+  function queueAdd(item) {
+    var q = load(LS_QUEUE, []) || [];
+    q.push(item); save(LS_QUEUE, q);
+  }
+  function flushQueue() {
+    var q = load(LS_QUEUE, []) || [];
+    if (!q.length) return;
+    var item = q[0];
+    api(item.on ? 'check' : 'uncheck', { name: item.name, team: item.team, day: item.day, date: item.date })
+      .then(function (r) {
+        if (r && r.ok) {
+          var rest = q.slice(1); save(LS_QUEUE, rest);
+          if (A.me && A.me.name === item.name) refreshMe().then(function () { render(); }).catch(function () {});
+          if (rest.length) setTimeout(flushQueue, 800);
+        }
+      }).catch(function () {});
+  }
+
+  /* ── 관리자 ─────────────────────────── */
+  function openAdmin() {
+    var ad = load(LS_ADMIN, null);
+    if (ad && ad.token && ad.exp > Date.now()) {
+      A.admin = ad.token; A.view = 'admin'; A.adminTab = 'today';
+      render(); loadAdminData();
+      return;
+    }
+    A.view = 'admin'; A.admin = null; A.adminTab = 'login';
+    render();
+  }
+
+  function renderAdmin(body, t) {
+    if (!A.admin || A.adminTab === 'login') return renderLogin(body);
+    var tabs = [
+      ['today', '완독 현황'], ['juju', '누적 독수'], ['roster', '명단'], ['set', '설정']
+    ];
+    var bar = el('div', 'at-tabs');
+    tabs.forEach(function (x) {
+      var b = el('button', 'at-tab' + (A.adminTab === x[0] ? ' on' : ''), x[1]);
+      b.onclick = function () { A.adminTab = x[0]; render(); loadAdminData(); };
+      bar.appendChild(b);
+    });
+    body.appendChild(bar);
+    var pane = el('div', 'at-admin');
+    pane.id = 'atAdminPane';
+    body.appendChild(pane);
+    pane.appendChild(el('p', 'at-hint', '불러오는 중…'));
+    loadAdminPane(pane);
+  }
+
+  function renderLogin(body) {
+    var sec = el('section', 'at-card');
+    sec.appendChild(el('h3', null, '관리자'));
+    sec.appendChild(el('p', 'at-hint', '관리자 비밀번호를 넣어 주세요. (기본 1004 · 설정에서 바꿀 수 있습니다)'));
+    var inp = el('input', 'at-input');
+    inp.type = 'password';
+    inp.id = 'atPw';
+    inp.placeholder = '비밀번호';
+    var b = el('button', 'at-main-btn', '들어가기');
+    var msg = el('p', 'at-hint');
+    b.onclick = function () {
+      b.disabled = true;
+      api('adminLogin', { pw: inp.value }).then(function (r) {
+        b.disabled = false;
+        if (!r || !r.ok) { msg.textContent = (r && r.error) || '비밀번호가 맞지 않습니다'; return; }
+        A.admin = r.token;
+        save(LS_ADMIN, { token: r.token, exp: Date.now() + (r.ttl || 21600) * 1000 });
+        A.adminTab = 'today';
+        render(); loadAdminData();
+      }).catch(function (e) { b.disabled = false; msg.textContent = e.message; });
+    };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') b.click(); });
+    sec.appendChild(inp); sec.appendChild(b); sec.appendChild(msg);
+    var back = el('button', 'at-link', '← 내 출석으로');
+    back.onclick = function () { A.view = 'home'; render(); };
+    sec.appendChild(back);
+    body.appendChild(sec);
+  }
+
+  var adminCache = {};
+  function loadAdminData() {
+    if (!A.admin) return;
+    var tab = A.adminTab;
+    if (tab === 'today') {
+      var t = dayForToday();
+      var from = A.adminRange === 'week' ? Math.max(1, t.day - ((t.day - 1) % 6)) : t.day;
+      var to = A.adminRange === 'week' ? Math.min(A.total, from + 5) : t.day;
+      if (!t.day) { adminCache.today = { from: 0, to: 0, list: [] }; paintAdminPane(); return; }
+      api('range', { from: from, to: to }).then(function (r) {
+        adminCache.today = { from: from, to: to, list: (r && r.list) || [] };
+        paintAdminPane();
+      }).catch(function () { paintAdminPane('명단을 불러오지 못했습니다'); });
+    }
+    if (tab === 'juju') {
+      api('roster').then(function (r) {
+        adminCache.juju = (r && r.list) || [];
+        paintAdminPane();
+      }).catch(function () { paintAdminPane('불러오지 못했습니다'); });
+    }
+    if (tab === 'set') {
+      api('ping').then(function (r) {
+        adminCache.ping = r || {};
+        paintAdminPane();
+      }).catch(function () { paintAdminPane('연동 상태를 확인하지 못했습니다'); });
+    }
+    if (tab === 'roster') paintAdminPane();
+  }
+
+  function paintAdminPane(err) {
+    var pane = $('atAdminPane');
+    if (!pane) return;
+    pane.innerHTML = '';
+    if (err) { pane.appendChild(el('p', 'at-hint', err)); }
+    if (A.adminTab === 'today') return paintToday(pane);
+    if (A.adminTab === 'juju') return paintJuju(pane);
+    if (A.adminTab === 'roster') return paintRoster(pane);
+    if (A.adminTab === 'set') return paintSettings(pane);
+  }
+
+  function paintToday(pane) {
+    var d = adminCache.today;
+    var seg = el('div', 'at-seg');
+    [['today', '오늘'], ['week', '이번 주']].forEach(function (x) {
+      var b = el('button', 'at-seg-btn' + (A.adminRange === x[0] ? ' on' : ''), x[1]);
+      b.onclick = function () { A.adminRange = x[0]; loadAdminData(); };
+      seg.appendChild(b);
+    });
+    pane.appendChild(seg);
+
+    if (!d) return;
+    if (!d.from) { pane.appendChild(el('p', 'at-hint', '개강 전입니다.')); return; }
+
+    var teams = ['전체'];
+    var tmap = {};
+    d.list.forEach(function (m) {
+      if (m.t && !tmap[m.t]) { tmap[m.t] = 1; teams.push(m.t); }
+    });
+    var sel = el('select', 'at-select');
+    teams.forEach(function (tm) {
+      var o = el('option', null, tm); o.value = tm === '전체' ? '' : tm; sel.appendChild(o);
+    });
+    sel.value = A.team || '';
+    sel.onchange = function () { A.team = this.value; paintAdminPane(); };
+    pane.appendChild(sel);
+
+    var list = d.list.filter(function (m) { return !A.team || m.t === A.team; });
+    var done = list.filter(function (m) { return m.cnt > 0; });
+    var miss = list.filter(function (m) { return m.cnt === 0; });
+
+    var head = el('div', 'at-counts');
+    head.appendChild(el('span', 'at-cnt ok', '완독 ' + done.length));
+    head.appendChild(el('span', 'at-cnt no', '미독 ' + miss.length));
+    head.appendChild(el('span', 'at-cnt', '전체 ' + list.length));
+    pane.appendChild(head);
+
+    var lbl = d.from === d.to ? (d.from + '일차') : (d.from + '~' + d.to + '일차');
+    pane.appendChild(el('p', 'at-hint', lbl + ' 기준 · 한 번이라도 완독한 사람'));
+
+    pane.appendChild(nameGrid('완독', done, 'ok'));
+    pane.appendChild(nameGrid('미독', miss, 'no'));
+
+    var btn = el('button', 'at-soft-btn', '미독자 명단 복사');
+    btn.onclick = function () {
+      var txt = miss.map(function (m) { return m.n + (m.t ? '(' + m.t + ')' : ''); }).join(', ');
+      copyText(txt || '미독자 없음');
+    };
+    pane.appendChild(btn);
+  }
+
+  function nameGrid(title, arr, cls) {
+    var box = el('div', 'at-grp');
+    box.appendChild(el('div', 'at-grp-head ' + cls, title + ' ' + arr.length + '명'));
+    var g = el('div', 'at-namechips');
+    arr.forEach(function (m) {
+      var c = el('span', 'at-nchip ' + cls, m.n);
+      if (m.t) c.title = m.t;
+      g.appendChild(c);
+    });
+    box.appendChild(g);
+    return box;
+  }
+
+  function copyText(txt) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast('복사했습니다'); },
+        function () { fallbackCopy(txt); });
+    } else fallbackCopy(txt);
+  }
+  function fallbackCopy(txt) {
+    var ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('복사했습니다'); } catch (e) { toast('복사하지 못했습니다'); }
+    document.body.removeChild(ta);
+  }
+
+  function paintJuju(pane) {
+    var list = adminCache.juju;
+    if (!list) return;
+    list = list.slice().sort(function (a, b) { return (b.c || 0) - (a.c || 0) || a.n.localeCompare(b.n); });
+    pane.appendChild(el('p', 'at-hint', '누적 완독은 기수를 바꿔도 유지됩니다. 이름을 눌러 수동으로 고칠 수 있습니다.'));
+    var tbl = el('div', 'at-table');
+    list.forEach(function (m) {
+      var row = el('div', 'at-trow');
+      row.appendChild(el('span', 'at-tname', m.n + (m.t ? ' · ' + m.t : '')));
+      var ctrl = el('div', 'at-jctrl');
+      var minus = el('button', 'at-mini', '−');
+      var val = el('b', 'at-jval', (m.c || 0) + '독');
+      var plus = el('button', 'at-mini', '+');
+      minus.onclick = function () { adjust(m.n, Math.max(0, (m.c || 0) - 1)); };
+      plus.onclick = function () { adjust(m.n, (m.c || 0) + 1); };
+      ctrl.appendChild(minus); ctrl.appendChild(val); ctrl.appendChild(plus);
+      row.appendChild(ctrl);
+      tbl.appendChild(row);
+    });
+    if (!list.length) pane.appendChild(el('p', 'at-hint', '명단이 없습니다.'));
+    pane.appendChild(tbl);
+  }
+
+  function adjust(name, count) {
+    api('adjust', { token: A.admin, name: name, count: count }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '수정하지 못했습니다');
+      var list = adminCache.juju || [];
+      list.forEach(function (m) { if (m.n === name) m.c = count; });
+      paintAdminPane();
+      toast(name + ' ' + count + '독');
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function paintRoster(pane) {
+    pane.appendChild(el('p', 'at-hint', '카톡·엑셀 명단을 그대로 붙여 넣으세요. 「1조 김철수」, 「김철수,1조」, 이름만 있어도 됩니다.'));
+    var ta = el('textarea', 'at-textarea');
+    ta.id = 'atRosterText';
+    ta.placeholder = '1조 김철수\n1조 이영희\n2조 박민수\n…';
+    pane.appendChild(ta);
+    var prev = el('p', 'at-hint');
+    prev.id = 'atParsePrev';
+    var btn = el('button', 'at-main-btn', '명단 등록');
+    var btnDel = el('button', 'at-soft-btn', '명단 전체 새로 시작 (기수 초기화)');
+    pane.appendChild(btn);
+    pane.appendChild(prev);
+
+    ta.addEventListener('input', function () {
+      var parsed = parseRoster(this.value);
+      prev.textContent = parsed.length ? parsed.length + '명 인식 · ' + parsed.slice(0, 4).map(function (p) {
+        return p.name + (p.team ? '(' + p.team + ')' : '');
+      }).join(', ') + (parsed.length > 4 ? ' …' : '') : '';
+    });
+
+    btn.onclick = function () {
+      var parsed = parseRoster(ta.value);
+      if (!parsed.length) { toast('등록할 이름이 없습니다'); return; }
+      btn.disabled = true;
+      api('register', { token: A.admin, list: parsed }).then(function (r) {
+        btn.disabled = false;
+        if (!r || !r.ok) throw new Error((r && r.error) || '등록하지 못했습니다');
+        toast('등록 완료 · 새로 ' + r.added + '명, 갱신 ' + r.updated + '명, 전체 ' + r.total + '명');
+        ta.value = ''; prev.textContent = '';
+        return refreshRoster().then(function () { render(); });
+      }).catch(function (e) { btn.disabled = false; toast(e.message); });
+    };
+
+    // 기수 초기화
+    var box = el('div', 'at-danger');
+    box.appendChild(el('h4', null, '기수 초기화'));
+    box.appendChild(el('p', 'at-hint', '출석표의 명단과 일일 진도만 지웁니다. 누적 완독 기록(1독·2독…)은 그대로 남습니다.'));
+    var row = el('div', 'at-two');
+    var i1 = el('input', 'at-input'); i1.placeholder = '새 기수 (예: 6기)'; i1.value = A.cohort;
+    var i2 = el('input', 'at-input'); i2.type = 'date'; i2.value = A.startISO;
+    row.appendChild(i1); row.appendChild(i2);
+    box.appendChild(row);
+    var cInp = el('input', 'at-input'); cInp.placeholder = '확인을 위해 RESET 입력';
+    box.appendChild(cInp);
+    var dBtn = el('button', 'at-danger-btn', '초기화 실행');
+    dBtn.onclick = function () {
+      if (cInp.value.trim().toUpperCase() !== 'RESET') { toast('확인 문구 RESET 을 입력해 주세요'); return; }
+      dBtn.disabled = true;
+      api('reset', { token: A.admin, confirm: 'RESET', cohort: i1.value.trim(), start: i2.value }).then(function (r) {
+        dBtn.disabled = false;
+        if (!r || !r.ok) throw new Error((r && r.error) || '초기화하지 못했습니다');
+        toast('초기화했습니다 · ' + r.cohort + ' 시작 ' + r.start);
+        A.cohort = r.cohort; A.startISO = r.start; A.me = null; save(LS_ME, null);
+        A.view = 'pick';
+        return refreshRoster().then(function () { render(); });
+      }).catch(function (e) { dBtn.disabled = false; toast(e.message); });
+    };
+    box.appendChild(dBtn);
+    pane.appendChild(box);
+
+    // 개별 삭제
+    pane.appendChild(el('h4', 'at-h4', '개별 삭제'));
+    var del = el('input', 'at-input');
+    del.placeholder = '이름';
+    var delBtn = el('button', 'at-soft-btn', '삭제');
+    delBtn.onclick = function () {
+      if (!del.value.trim()) return;
+      api('delMember', { token: A.admin, name: del.value.trim() }).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.error) || '삭제하지 못했습니다');
+        toast(r.name + ' 삭제 · 전체 ' + r.total + '명');
+        del.value = '';
+        return refreshRoster().then(function () { paintAdminPane(); });
+      }).catch(function (e) { toast(e.message); });
+    };
+    var row2 = el('div', 'at-two');
+    row2.appendChild(del); row2.appendChild(delBtn);
+    pane.appendChild(row2);
+
+    pane.appendChild(el('p', 'at-hint', '현재 ' + A.roster.length + '명'));
+  }
+
+  function parseRoster(text) {
+    var out = [], seen = {};
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      if (!line) return;
+      line = line.replace(/^\d+[\.\)]\s*/, '');
+      var parts = line.split(/[,\t|]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (parts.length === 1) {
+        var m = /^(\S+)\s+(.+)$/.exec(parts[0]);
+        if (m && /조$|팀$|반$/.test(m[1])) parts = [m[1], m[2]];
+        else if (m && /조$|팀$|반$/.test(m[2])) parts = [m[2], m[1]];
+      }
+      var team = '', name = '';
+      parts.forEach(function (p) {
+        if (/^(?:\d+조|[가-힣]조|.{1,4}팀|.{1,4}반)$/.test(p) || /^조\d+$/.test(p)) team = p;
+        else if (!name) name = p.replace(/\s+/g, '');
+      });
+      if (!name && parts.length) name = parts[0].replace(/\s+/g, '');
+      if (!name) return;
+      var k = name;
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push({ name: name, team: team });
+    });
+    return out;
+  }
+
+  function paintSettings(pane) {
+    var p = adminCache.ping || {};
+    var card = el('div', 'at-card');
+    card.appendChild(el('h3', null, '연동 상태'));
+    var rows = [
+      ['기수', p.cohort || A.cohort],
+      ['시작일', p.start || A.startISO],
+      ['총 일차', (p.total || A.total) + '일'],
+      ['등록 인원', (p.members != null ? p.members : A.roster.length) + '명'],
+      ['오늘', p.today || '', ],
+      ['오늘 일차', p.todayDay ? p.todayDay + '일차' : '개강 전'],
+      ['마지막 기록', p.updated ? String(p.updated) : '-']
+    ];
+    rows.forEach(function (r) {
+      var row = el('div', 'at-kv');
+      row.appendChild(el('span', null, r[0]));
+      row.appendChild(el('b', null, String(r[1])));
+      card.appendChild(row);
+    });
+    if (p.sheetUrl) {
+      var a = el('a', 'at-soft-btn', '구글 시트 열기');
+      a.href = p.sheetUrl; a.target = '_blank'; a.rel = 'noopener';
+      a.style.display = 'block'; a.style.textAlign = 'center'; a.style.textDecoration = 'none';
+      card.appendChild(a);
+    }
+    pane.appendChild(card);
+
+    var pw = el('div', 'at-card');
+    pw.appendChild(el('h3', null, '관리자 비밀번호 변경'));
+    var inp = el('input', 'at-input');
+    inp.type = 'password'; inp.placeholder = '새 비밀번호 (4자 이상)';
+    var b = el('button', 'at-soft-btn', '바꾸기');
+    b.onclick = function () {
+      api('changePw', { token: A.admin, pw: inp.value }).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.error) || '변경하지 못했습니다');
+        toast('비밀번호를 바꿨습니다'); inp.value = '';
+      }).catch(function (e) { toast(e.message); });
+    };
+    pw.appendChild(inp); pw.appendChild(b);
+    pane.appendChild(pw);
+
+    var out = el('button', 'at-link', '관리자 로그아웃');
+    out.onclick = function () {
+      A.admin = null; save(LS_ADMIN, null); A.view = 'home'; render();
+    };
+    pane.appendChild(out);
+  }
+
+  /* ── 연결 ───────────────────────────── */
+  function bind() {
+    var open = $('btnAttend');
+    if (open) open.addEventListener('click', openPane);
+    $('atClose').addEventListener('click', closePane);
+    $('atAdminBtn').addEventListener('click', function () {
+      if (A.admin) { A.view = 'admin'; A.adminTab = 'today'; render(); loadAdminData(); }
+      else openAdmin();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && $('attendPane').classList.contains('open')) closePane();
+    });
+  }
+
+  function boot() {
+    var s = load('td5.settings.v1', {}) || {};
+    A.startISO = s.startDate || '2027-01-04';
+    A.cohort = s.cohort || '5기';
+    bind();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

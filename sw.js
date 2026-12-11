@@ -1,7 +1,7 @@
 /* 천산 성경통독 — 서비스 워커 (앱 껍데기 오프라인 캐시) */
-var CACHE = 'td5-shell-v3';
+var CACHE = 'td5-shell-v4';
 var SHELL = [
-  './', './index.html', './app.css?v=4', './app.js?v=4', './manifest.webmanifest',
+  './', './index.html', './app.css?v=5', './app.js?v=5', './attend.js?v=1', './manifest.webmanifest',
   './data/plan.json', './audio/manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png'
 ];

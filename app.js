@@ -297,8 +297,10 @@
   }
   function cleanText(h) {
     var s = String(h || '');
-    s = s.replace(/<div[^>]*id="D_[^"]*"[^>]*>[\s\S]*?<\/div>/g, '');
-    s = s.replace(/<a[^>]*class="comment"[\s\S]*?<\/a>/g, '');
+    // 각주: id='D_...' (작은따옴표) · id=D_... (따옴표 없음) 까지 제거
+    s = s.replace(/<div[^>]*id\s*=\s*["']?D_[^\s"'>]*["']?[^>]*>[\s\S]*?<\/div>/gi, '');
+    // 각주 링크: class="comment" · class='comment' · class=comment
+    s = s.replace(/<a[^>]*class\s*=\s*["']?comment["']?[^>]*>[\s\S]*?<\/a>/gi, '');
     s = s.replace(/<font[^>]*>\s*<\/font>/g, '');
     s = s.replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ');
     s = s.replace(/<[^>]+>/g, '');

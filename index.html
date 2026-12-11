@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="성경통독">
-<link rel="stylesheet" href="app.css?v=4">
+<link rel="stylesheet" href="app.css?v=5">
 </head>
 <body>
 
@@ -21,6 +21,7 @@
     <span class="brand-text"><b id="brandTitle">천산 성경통독</b><i id="brandCohort">5기</i></span>
   </div>
   <div class="top-actions">
+    <button class="icon-btn" id="btnAttend" title="출석·완독" aria-label="출석·완독">출석</button>
     <button class="icon-btn" id="btnProgress" title="전체 진도" aria-label="전체 진도">진도</button>
     <button class="icon-btn" id="btnSettings" title="설정" aria-label="설정">⚙</button>
   </div>
@@ -91,6 +92,21 @@
       <div id="rdEndText">오늘 분량 끝</div>
       <button class="btn primary wide" id="rdMarkDone">오늘 분량 읽음 완료</button>
     </div>
+  </div>
+</div>
+
+<!-- 출석·완독 화면 -->
+<div class="attend" id="attendPane" aria-hidden="true">
+  <div class="attend-bar">
+    <button class="icon-btn" id="atClose" aria-label="닫기">✕</button>
+    <div class="at-mid">
+      <div class="at-title">출석 · 누적 완독</div>
+      <div class="at-sub" id="atSub">—</div>
+    </div>
+    <button class="icon-btn" id="atAdminBtn" aria-label="관리자">관리</button>
+  </div>
+  <div class="attend-scroll" id="atScroll">
+    <div id="atBody"></div>
   </div>
 </div>
 
@@ -177,6 +193,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
+<script src="attend.js?v=1"></script>
 </body>
 </html>
