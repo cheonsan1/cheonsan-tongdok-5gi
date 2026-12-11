@@ -416,7 +416,7 @@ html[data-theme="dark"] .install-box .btn{background:#e9f5ee;color:#132e24}
 .install-box .hint a{color:var(--accent2);font-weight:700}
 
 /* ── 지금 읽는 절 표시·숨은 오디오 요소 ───────── */
-.verse{padding:2px 6px 2px 8px;border-radius:9px;border-left:3px solid transparent;
+.verse{padding:2px 8px;border-radius:9px;border-left:3px solid transparent;margin-left:-11px;
   transition:background-color .25s ease,border-color .25s ease}
 .verse.reading-now{background:color-mix(in srgb,var(--accent2) 13%,transparent);border-left-color:var(--accent2)}
 html[data-theme="dark"] .verse.reading-now{background:color-mix(in srgb,#7fd3ab 17%,transparent);border-left-color:#7fd3ab}
