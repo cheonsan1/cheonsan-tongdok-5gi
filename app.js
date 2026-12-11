@@ -1,0 +1,860 @@
+/* 천산 성경통독 5기 — 읽기·낭독 앱
+ * 데이터: data/plan.json (150일 통독표) · 본문: 대한성서공회/Bible Hub(경유 r.jina.ai) · bolls.life
+ * 낭독: AI 성우 MP3(GitHub Release) + 기기 음성(Web Speech API) 대체
+ */
+(function () {
+  'use strict';
+
+  /* ─────────────────────────── 설정값 ─────────────────────────── */
+  var VERSIONS = [
+    { k: 'GAE',    name: '개역개정',        src: 'bskorea', code: 'GAE',     lang: 'ko', short: '개역개정' },
+    { k: 'SAENEW', name: '새번역',          src: 'bskorea', code: 'SAENEW',  lang: 'ko', short: '새번역' },
+    { k: 'COGNEW', name: '공동번역 개정판', src: 'bskorea', code: 'COGNEW',  lang: 'ko', short: '공동번역' },
+    { k: 'HAN',    name: '개역한글',        src: 'bolls',   code: 'KRV',     lang: 'ko', short: '개역한글' },
+    { k: 'ESV',    name: 'ESV (영어)',      src: 'biblehub',code: 'esv',     lang: 'en', short: 'ESV' }
+  ];
+  var VER = {};
+  VERSIONS.forEach(function (v) { VER[v.k] = v; });
+
+  var LS_SET = 'td5.settings.v1';
+  var LS_DONE = 'td5.done.v1';
+  var LS_CACHE_NOTE = 'td5.cachenote.v1';
+
+  var DEFAULTS = {
+    startDate: '2027-01-04',
+    cohort: '5기',
+    version: 'GAE',
+    font: 'n',
+    theme: 'light',
+    voice: 'f',
+    speed: 1
+  };
+  var FONT_PX = { s: '15px', n: '17px', l: '19.5px', xl: '22px' };
+  var SPEEDS = [1, 1.2, 0.8, 1.5];
+
+  /* ─────────────────────────── 상태 ─────────────────────────── */
+  var S = Object.assign({}, DEFAULTS);
+  var PLAN = null;
+  var BOOK = {};            // code → book
+  var DATES = [];           // 150개 Date
+  var DATE_INDEX = {};      // 'YYYY-MM-DD' → day index(0-based)
+  var DONE = {};            // day(1-150) → 1
+  var selected = 0;         // 0-based
+  var todayMode = 'plan';   // plan | before | sunday | after
+  var readerOpen = false;
+  var currentDay = -1;      // reader에 열린 day index
+  var audioManifest = null;
+  var memCache = {};        // IndexedDB 실패 시 대체 캐시
+
+  /* ─────────────────────────── 작은 도구 ─────────────────────────── */
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt != null) e.textContent = txt;
+    return e;
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function pad3(n) { return n < 10 ? '00' + n : (n < 100 ? '0' + n : '' + n); }
+  function iso(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function parseISO(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+  function md(d) { return (d.getMonth() + 1) + '/' + d.getDate(); }
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  function wd(d) { return WD[d.getDay()]; }
+  function dateLong(d) { return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + wd(d) + ')'; }
+  function todayDate() { var n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+  function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function load(k, dflt) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : dflt; } catch (e) { return dflt; } }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+
+  /* ─────────────────────────── 설정 ─────────────────────────── */
+  function loadSettings() {
+    var saved = load(LS_SET, {});
+    S = Object.assign({}, DEFAULTS, saved || {});
+    if (!VER[S.version]) S.version = DEFAULTS.version;
+    if (!FONT_PX[S.font]) S.font = 'n';
+    if (['light', 'sepia', 'dark'].indexOf(S.theme) < 0) S.theme = 'light';
+    if (['f', 'm'].indexOf(S.voice) < 0) S.voice = 'f';
+    if (SPEEDS.indexOf(S.speed) < 0) S.speed = 1;
+    if (!parseISO(S.startDate)) S.startDate = DEFAULTS.startDate;
+  }
+  function saveSettings() {
+    store(LS_SET, S);
+    applyTheme();
+    document.documentElement.style.setProperty('--read', FONT_PX[S.font]);
+    document.title = '천산 성경통독 ' + (S.cohort || '');
+    $('brandCohort').textContent = S.cohort || '';
+  }
+  function applyTheme() { document.documentElement.setAttribute('data-theme', S.theme); }
+
+  /* ─────────────────────────── 날짜 계산 ─────────────────────────── */
+  // 시작일부터 주일(일요일)을 건너뛰며 월~토 6일 × 25주 = 150일
+  function buildDates(startISO) {
+    var start = parseISO(startISO) || parseISO(DEFAULTS.startDate);
+    var out = [], d = new Date(start.getTime());
+    var guard = 0;
+    while (out.length < 150 && guard++ < 400) {
+      if (d.getDay() === 0) { d = addDays(d, 1); continue; }
+      out.push(new Date(d.getTime()));
+      d = addDays(d, 1);
+    }
+    DATES = out;
+    DATE_INDEX = {};
+    out.forEach(function (dt, i) { DATE_INDEX[iso(dt)] = i; });
+  }
+
+  function currentDayIndex() {
+    var t = todayDate();
+    var idx = DATE_INDEX[iso(t)];
+    if (idx != null) return { idx: idx, mode: 'plan' };
+    if (t < DATES[0]) return { idx: 0, mode: 'before' };
+    if (t > DATES[DATES.length - 1]) return { idx: DATES.length - 1, mode: 'after' };
+    if (t.getDay() === 0) {
+      // 주일: 다음 읽는 날(월요일)을 보여 준다
+      var next = DATE_INDEX[iso(addDays(t, 1))];
+      if (next != null) return { idx: next, mode: 'sunday' };
+    }
+    // 그 밖의 빈 날(시작일 이전 등) → 가장 가까운 다음 날
+    for (var i = 0; i < DATES.length; i++) if (DATES[i] > t) return { idx: i, mode: 'plan' };
+    return { idx: DATES.length - 1, mode: 'after' };
+  }
+
+  /* ─────────────────────────── 통독표 렌더 ─────────────────────────── */
+  function dayInfo(i) {
+    var d = PLAN.days[i];
+    var ch = 0;
+    d.r.forEach(function (r) { ch += r[2] - r[1] + 1; });
+    return { day: d.day, week: d.week, label: d.label, chapters: ch, date: DATES[i] };
+  }
+
+  function renderToday() {
+    var i = selected;
+    var info = dayInfo(i);
+    var t = todayMode;
+    $('todayDate').textContent = dateLong(info.date);
+    $('todayRange').textContent = info.label;
+    var meta = [];
+    meta.push(info.day + '일차');
+    meta.push(info.week + '주차 ' + ['월', '화', '수', '목', '금', '토'][(info.day - 1) % 6] + '요일');
+    meta.push(info.chapters + '장');
+    if (t === 'before') {
+      var dn = Math.ceil((DATES[0] - todayDate()) / 86400000);
+      meta.push('개강까지 ' + dn + '일');
+    } else if (t === 'after') meta.push('완독');
+    else if (t === 'sunday') meta.push('오늘은 주일 — 쉽니다');
+    $('todayMeta').textContent = meta.join(' · ');
+    var isDone = !!DONE[info.day];
+    var b = $('btnMarkRead');
+    b.textContent = isDone ? '✓ 읽음 완료' : '읽음 완료';
+    b.classList.toggle('is-done', isDone);
+    $('btnPrevDay').disabled = i <= 0;
+    $('btnNextDay').disabled = i >= PLAN.days.length - 1;
+  }
+
+  function renderProgress() {
+    var n = Object.keys(DONE).length;
+    var pct = Math.round(n / 150 * 1000) / 10;
+    $('pcBar').style.width = pct + '%';
+    $('pcCount').textContent = n + ' / 150일';
+    $('pcFoot').textContent = '읽은 날 ' + n + '일 · ' + pct + '%';
+    $('pgBar').style.width = pct + '%';
+    $('pgPct').textContent = pct + '%';
+    $('pgCount').textContent = n + ' / 150일';
+  }
+
+  function renderWeekStrip() {
+    var strip = $('weekStrip');
+    strip.innerHTML = '';
+    var curWeek = PLAN.days[selected].week;
+    for (var w = 1; w <= 25; w++) {
+      var first = (w - 1) * 6;
+      var btn = el('button', 'wk');
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(w === curWeek));
+      var doneCount = 0;
+      for (var k = 0; k < 6; k++) if (DONE[first + k + 1]) doneCount++;
+      btn.innerHTML = w + '주<small>' + md(DATES[first]) + (doneCount === 6 ? ' ✓' : '') + '</small>';
+      (function (week) {
+        btn.addEventListener('click', function () {
+          var idx = (week - 1) * 6;
+          selected = idx; todayMode = 'plan';
+          renderToday(); renderWeekStrip(); renderDayList();
+          $('dayList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      })(w);
+      strip.appendChild(btn);
+    }
+    var sel = strip.querySelector('[aria-selected="true"]');
+    if (sel && strip.scrollTo) strip.scrollTo({ left: Math.max(0, sel.offsetLeft - 90), behavior: 'smooth' });
+  }
+
+  function renderDayList() {
+    var list = $('dayList');
+    list.innerHTML = '';
+    var start = (PLAN.days[selected].week - 1) * 6;
+    for (var i = start; i < start + 6 && i < PLAN.days.length; i++) {
+      (function (idx) {
+        var info = dayInfo(idx);
+        var done = !!DONE[info.day];
+        var row = el('button', 'day' + (idx === selected ? ' today-day' : '') + (done ? ' done' : ''));
+        var no = el('div', 'day-no');
+        no.innerHTML = '<b>' + info.day + '</b><small>' + md(info.date) + '</small>';
+        var mid = el('div', 'day-mid');
+        var r = el('div', 'day-range', info.label);
+        var sub = el('div', 'day-sub', wd(info.date) + '요일 · ' + info.chapters + '장');
+        mid.appendChild(r); mid.appendChild(sub);
+        var ck = el('div', 'day-check', '✓');
+        row.appendChild(no); row.appendChild(mid); row.appendChild(ck);
+        row.addEventListener('click', function () { openReader(idx); });
+        list.appendChild(row);
+      })(i);
+    }
+  }
+
+  function renderAll() {
+    renderToday(); renderProgress(); renderWeekStrip(); renderDayList();
+  }
+
+  /* ─────────────────────────── 본문 가져오기 ─────────────────────────── */
+  var dbPromise = null;
+  function idb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function (res, rej) {
+      if (!('indexedDB' in window)) return rej(new Error('no idb'));
+      var r = indexedDB.open('td5', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('text'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbPromise;
+  }
+  function cacheGet(key) {
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('text', 'readonly').objectStore('text').get(key);
+        tx.onsuccess = function () { res(tx.result || null); };
+        tx.onerror = function () { res(null); };
+      });
+    }).catch(function () { return memCache[key] || null; });
+  }
+  function cachePut(key, val) {
+    memCache[key] = val;
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('text', 'readwrite').objectStore('text').put(val, key);
+        tx.onsuccess = function () { res(1); };
+        tx.onerror = function () { res(0); };
+      });
+    }).catch(function () { return 0; });
+  }
+  function cacheClearAll() {
+    memCache = {};
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('text', 'readwrite').objectStore('text').clear();
+        tx.onsuccess = function () { res(1); };
+        tx.onerror = function () { res(0); };
+      });
+    }).catch(function () { return 0; });
+  }
+
+  var lastJina = 0;
+  function jina(url, tries) {
+    tries = tries || 0;
+    var wait = Math.max(0, lastJina + 3200 - Date.now());
+    return sleep(wait).then(function () {
+      lastJina = Date.now();
+      return fetch('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html' } });
+    }).then(function (res) {
+      if (res.status === 429 && tries < 3) throw { retry: true };
+      if (!res.ok) throw new Error('출판사 사이트 응답 ' + res.status);
+      return res.text();
+    }).catch(function (e) {
+      if (e && e.retry && tries < 3) return sleep(5000 * (tries + 1)).then(function () { return jina(url, tries + 1); });
+      throw e;
+    });
+  }
+
+  function decode(h) {
+    var d = document.createElement('textarea');
+    d.innerHTML = h;
+    return d.value;
+  }
+  function cleanText(h) {
+    var s = String(h || '');
+    s = s.replace(/<div[^>]*id="D_[^"]*"[^>]*>[\s\S]*?<\/div>/g, '');
+    s = s.replace(/<a[^>]*class="comment"[\s\S]*?<\/a>/g, '');
+    s = s.replace(/<font[^>]*>\s*<\/font>/g, '');
+    s = s.replace(/<[^>]+>/g, '');
+    s = decode(s).replace(/\u00a0/g, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function parseBskorea(html) {
+    var i = html.indexOf('id="tdBible1"');
+    if (i < 0) throw new Error('본문 영역을 찾지 못했습니다');
+    var body = html.slice(i);
+    ['<div style="width:100%;text-align: center">', 'class="paging"', 'class="rightCont"'].forEach(function (cut) {
+      var j = body.indexOf(cut);
+      if (j > 0) body = body.slice(0, j);
+    });
+    body = body.replace(/<font[^>]*class="smallTitle"[^>]*>[\s\S]*?<\/font>/g, '');
+    body = body.replace(/<font[^>]*class="chapNum"[^>]*>[\s\S]*?<\/font>/g, '');
+    var re = /<span class="number">(?:[\s]|&#160;|&nbsp;)*(\d+)(?:[\s]|&#160;|&nbsp;)*<\/span>/g;
+    var marks = [], m;
+    while ((m = re.exec(body))) marks.push({ v: +m[1], at: m.index, end: re.lastIndex });
+    var out = [];
+    for (var k = 0; k < marks.length; k++) {
+      var stop = k + 1 < marks.length ? marks[k + 1].at : body.length;
+      var t = cleanText(body.slice(marks[k].end, stop));
+      t = t.replace(/성경\s*단어\s*검색[\s\S]*$/, '').trim();
+      if (marks[k].v !== out.length + 1) break;   // 번호가 순서대로일 때만 채택
+      out.push({ v: marks[k].v, t: t });
+    }
+    if (!out.length) throw new Error('절을 하나도 찾지 못했습니다');
+    return out;
+  }
+
+  function parseBibleHub(html) {
+    var re = /<span class="reftext">[\s\S]*?<b>\s*(\d+)\s*<\/b>[\s\S]*?<\/span>/g;
+    var marks = [], m;
+    while ((m = re.exec(html))) marks.push({ v: +m[1], at: m.index, end: re.lastIndex });
+    var out = [];
+    for (var k = 0; k < marks.length; k++) {
+      var stop = k + 1 < marks.length ? marks[k + 1].at : html.length;
+      var t = cleanText(html.slice(marks[k].end, stop));
+      if (marks[k].v !== out.length + 1) break;
+      if (t) out.push({ v: marks[k].v, t: t });
+    }
+    if (!out.length) throw new Error('본문 영역을 찾지 못했습니다');
+    return out;
+  }
+
+  function bollsUrl(code, chap) { return 'https://bolls.life/get-text/' + VER.HAN.code + '/' + BOOK[code].nr + '/' + chap + '/'; }
+
+  function fetchText(verKey, code, chap) {
+    var v = VER[verKey], book = BOOK[code];
+    if (!v || !book) return Promise.reject(new Error('알 수 없는 역본/책'));
+    if (v.src === 'bolls') {
+      return fetch(bollsUrl(code, chap)).then(function (r) {
+        if (!r.ok) throw new Error('성경 API 응답 ' + r.status);
+        return r.json();
+      }).then(function (arr) {
+        if (!arr || !arr.length) throw new Error('본문이 비어 있습니다');
+        return arr.map(function (x) { return { v: x.verse, t: String(x.text || '').replace(/\s+/g, ' ').trim() }; });
+      });
+    }
+    var url;
+    if (v.src === 'bskorea') {
+      url = 'https://www.bskorea.or.kr/bible/korbibReadpage.php?version=' + v.code + '&book=' + book.bsk + '&chap=' + chap + '&sec=1';
+    } else {
+      url = 'https://biblehub.com/' + v.code + '/' + book.hub + '/' + chap + '.htm';
+    }
+    return jina(url).then(function (html) {
+      return v.src === 'bskorea' ? parseBskorea(html) : parseBibleHub(html);
+    });
+  }
+
+  function getChapter(verKey, code, chap, force) {
+    var key = verKey + '|' + code + '|' + chap;
+    var pre = force ? Promise.resolve(null) : cacheGet(key);
+    return pre.then(function (hit) {
+      if (hit && hit.verses && hit.verses.length) return hit.verses;
+      return fetchText(verKey, code, chap).then(function (verses) {
+        cachePut(key, { verses: verses, ts: Date.now(), ver: verKey });
+        return verses;
+      });
+    });
+  }
+
+  /* ─────────────────────────── 읽기 화면 ─────────────────────────── */
+  function chaptersOf(dayIdx) {
+    var out = [];
+    PLAN.days[dayIdx].r.forEach(function (r) {
+      for (var c = r[1]; c <= r[2]; c++) out.push({ code: r[0], chap: c });
+    });
+    return out;
+  }
+  function chLabel(code, chap) { return BOOK[code].ko + ' ' + chap + '장'; }
+
+  function openReader(idx) {
+    selected = idx;
+    todayMode = todayMode === 'before' || todayMode === 'after' || todayMode === 'sunday' ? todayMode : 'plan';
+    var info = dayInfo(idx);
+    $('rdDay').textContent = info.day + '일차 · ' + info.week + '주차 · ' + dateLong(info.date);
+    $('rdRange').textContent = info.label;
+    $('reader').classList.add('open');
+    $('reader').setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    readerOpen = true;
+    currentDay = idx;
+    renderReader();
+    renderToday(); renderWeekStrip(); renderDayList();
+    AUDIO.setQueue(chaptersOf(idx));
+    $('readerScroll').scrollTop = 0;
+  }
+  function closeReader() {
+    $('reader').classList.remove('open');
+    $('reader').setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    readerOpen = false;
+    renderAll();
+  }
+
+  var loadToken = 0;
+  function renderReader() {
+    var list = $('chapterList');
+    list.innerHTML = '';
+    var token = ++loadToken;
+    var chs = chaptersOf(currentDay);
+    var verKey = S.version;
+    chs.forEach(function (c, i) {
+      var sec = el('section', 'ch');
+      sec.dataset.code = c.code; sec.dataset.chap = c.chap;
+      var head = el('div', 'ch-head');
+      var title = el('div', 'ch-title', chLabel(c.code, c.chap));
+      var play = el('button', 'ch-play', '▶ 듣기');
+      play.addEventListener('click', function () {
+        AUDIO.playAt(i);
+        if (!readerOpen) openReader(selected);
+      });
+      head.appendChild(title); head.appendChild(play);
+      var body = el('div', 'ch-body');
+      body.innerHTML = '<div class="ch-loading"><span class="spinner"></span>본문을 불러오는 중…</div>';
+      sec.appendChild(head); sec.appendChild(body);
+      list.appendChild(sec);
+      loadOne(sec, body, verKey, c.code, c.chap, token);
+    });
+  }
+
+  function loadOne(sec, body, verKey, code, chap, token, force) {
+    body.innerHTML = '<div class="ch-loading"><span class="spinner"></span>본문을 불러오는 중…</div>';
+    return getChapter(verKey, code, chap, force).then(function (verses) {
+      if (token !== loadToken) return;
+      renderVerses(body, verses);
+    }).catch(function (e) {
+      if (token !== loadToken) return;
+      var box = el('div', 'ch-error');
+      box.innerHTML = '<b>본문을 불러오지 못했습니다</b>' + (e && e.message ? e.message : '') +
+        '<br><button>다시 시도</button>';
+      box.querySelector('button').addEventListener('click', function () {
+        loadOne(sec, body, verKey, code, chap, token, true);
+      });
+      body.innerHTML = '';
+      body.appendChild(box);
+    });
+  }
+
+  function renderVerses(body, verses) {
+    body.innerHTML = '';
+    verses.forEach(function (v) {
+      var p = el('p', 'verse');
+      var n = el('span', 'vnum', String(v.v));
+      var t = el('span', 'vtext', v.t);
+      p.appendChild(n); p.appendChild(t);
+      body.appendChild(p);
+    });
+  }
+
+  /* ─────────────────────────── 오디오 ─────────────────────────── */
+  var AUDIO = (function () {
+    var audio = new Audio();
+    audio.preload = 'none';
+    var queue = [], idx = -1, mode = 'mp3', playing = false, loaded = false;
+    var speech = window.speechSynthesis || null;
+    var utter = null;
+
+    function manifestHas(code, chap) {
+      if (!audioManifest) return false;
+      var key = code + '.' + chap;
+      return (audioManifest.chapters || []).indexOf(key) >= 0 &&
+        (!audioManifest.version || audioManifest.version === S.version);
+    }
+    function mp3Url(code, chap) {
+      if (!audioManifest) return '';
+      return audioManifest.base + 'GAE_' + code + '_' + pad3(chap) + '_' + S.voice + '.mp3';
+    }
+    function label(i) {
+      if (i < 0 || i >= queue.length) return '재생할 장 선택';
+      return chLabel(queue[i].code, queue[i].chap);
+    }
+    function setSub(extra) {
+      var txt = [];
+      if (idx >= 0 && queue.length) {
+        txt.push('AI 성우 · ' + (S.voice === 'f' ? '여성' : '남성'));
+        if (mode === 'speech') txt[0] = '기기 음성(대체)';
+        txt.push((idx + 1) + '/' + queue.length);
+        txt.push(queue[idx].code);
+      } else txt.push('본문에서 ▶를 눌러 주세요');
+      if (extra) txt.push(extra);
+      $('plSub').textContent = txt.join(' · ');
+    }
+    function updateUI() {
+      $('plPlay').textContent = playing ? '❚❚' : '▶';
+      $('plTitle').textContent = label(idx);
+      setSub();
+      $('plSpeed').textContent = S.speed.toFixed(1) + 'x';
+      $('plVoice').textContent = S.voice === 'f' ? '여성' : '남성';
+      $('plVoice').classList.toggle('warn', idx >= 0 && mode === 'speech');
+      document.querySelectorAll('.ch-play').forEach(function (b, i) {
+        b.classList.toggle('active', i === idx && playing);
+        b.textContent = (i === idx && playing) ? '❚❚ 멈춤' : '▶ 듣기';
+      });
+      $('plSeek').disabled = !(mode === 'mp3' && loaded);
+    }
+
+    function stop() {
+      playing = false;
+      try { audio.pause(); } catch (e) {}
+      if (speech) { try { speech.cancel(); } catch (e) {} }
+      utter = null;
+      updateUI();
+    }
+    function setQueue(list) {
+      var wasPlaying = playing;
+      stop();
+      queue = list || [];
+      idx = -1; loaded = false;
+      $('plSeekBar').style.width = '0%';
+      $('plSeek').value = 0;
+      updateUI();
+      if (wasPlaying) { /* 새 날짜로 옮겨졌으면 멈춘다 */ }
+    }
+    function nextIndex(dir) {
+      if (!queue.length) return -1;
+      if (idx < 0) return dir > 0 ? 0 : queue.length - 1;
+      return idx + dir;
+    }
+    function playAt(i) {
+      if (i < 0 || i >= queue.length) { stop(); return; }
+      stop();
+      idx = i;
+      var c = queue[i];
+      if (manifestHas(c.code, c.chap)) {
+        mode = 'mp3';
+        loaded = false;
+        audio.src = mp3Url(c.code, c.chap);
+        audio.playbackRate = S.speed;
+        playing = true;
+        updateUI();
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () { fallbackSpeech(i, '음원 재생 실패'); });
+      } else {
+        fallbackSpeech(i, '');
+      }
+    }
+    function fallbackSpeech(i, why) {
+      mode = 'speech';
+      playing = true;
+      updateUI();
+      var c = queue[i];
+      setSub(why ? why + ' → 기기 음성' : '기기 음성 대체');
+      getChapter(S.version, c.code, c.chap).then(function (verses) {
+        if (!speech) { toast('이 기기에서는 음성 재생을 지원하지 않습니다.'); stop(); return; }
+        speech.cancel();
+        var text = verses.map(function (v) { return v.t; }).join(' ');
+        utter = new SpeechSynthesisUtterance(chLabel(c.code, c.chap) + '. ' + text);
+        utter.lang = 'ko-KR';
+        utter.rate = S.speed;
+        var voices = speech.getVoices() || [];
+        var ko = voices.filter(function (v) { return /^ko/i.test(v.lang); });
+        var pick = ko.filter(function (v) { return /female|yuna|sora|heami|google/i.test(v.name); })[0] || ko[0];
+        if (pick) utter.voice = pick;
+        utter.onend = function () { if (playing) advance(); };
+        utter.onerror = function () { if (playing) { stop(); toast('음성 재생이 중단되었습니다.'); } };
+        speech.speak(utter);
+      }).catch(function () {
+        stop();
+        toast('본문을 불러오지 못해 낭독을 시작할 수 없습니다.');
+      });
+    }
+    function advance() {
+      var n = nextIndex(1);
+      if (n >= 0 && n < queue.length) playAt(n);
+      else { stop(); toast('오늘 분량 낭독을 마쳤습니다.'); }
+    }
+    function toPrev() {
+      if (idx > 0) playAt(idx - 1);
+      else if (idx === 0) playAt(0);
+      else toast('첫 장입니다.');
+    }
+    function toNext() {
+      var n = nextIndex(1);
+      if (n >= 0 && n < queue.length) playAt(n);
+      else toast('마지막 장입니다.');
+    }
+    function toggle() {
+      if (playing) { if (mode === 'mp3') audio.pause(); else if (speech) speech.pause(); playing = false; updateUI(); return; }
+      if (idx < 0) { if (queue.length) playAt(0); else toast('먼저 본문을 열어 주세요.'); return; }
+      if (mode === 'mp3' && audio.src) {
+        if (audio.ended) { audio.currentTime = 0; }
+        playing = true; updateUI();
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () { fallbackSpeech(idx, '음원 재생 실패'); });
+      } else if (mode === 'speech' && speech) {
+        if (speech.paused) { speech.resume(); playing = true; updateUI(); }
+        else playAt(idx);
+      } else playAt(idx);
+    }
+    audio.addEventListener('loadedmetadata', function () { loaded = true; updateUI(); });
+    audio.addEventListener('timeupdate', function () {
+      if (!audio.duration) return;
+      var pct = audio.currentTime / audio.duration;
+      $('plSeekBar').style.width = (pct * 100) + '%';
+      if (!seeking) $('plSeek').value = Math.round(pct * 1000);
+    });
+    audio.addEventListener('ended', function () { if (playing) advance(); });
+    audio.addEventListener('error', function () {
+      if (playing && mode === 'mp3' && idx >= 0) fallbackSpeech(idx, '음원 없음');
+    });
+    audio.addEventListener('pause', function () {
+      if (playing && mode === 'mp3' && !audio.ended && audio.currentTime > 0 && !audio.seeking) {
+        // 사용자가 멈춘 경우
+      }
+    });
+    var seeking = false;
+    $('plSeek').addEventListener('input', function () {
+      if (mode !== 'mp3' || !audio.duration) return;
+      seeking = true;
+      audio.currentTime = (this.value / 1000) * audio.duration;
+    });
+    $('plSeek').addEventListener('change', function () { seeking = false; });
+    $('plPlay').addEventListener('click', toggle);
+    $('plPrev').addEventListener('click', toPrev);
+    $('plNext').addEventListener('click', toNext);
+    $('plSpeed').addEventListener('click', function () {
+      var i = (SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length;
+      S.speed = SPEEDS[i]; saveSettings();
+      audio.playbackRate = S.speed;
+      if (mode === 'speech' && playing) { var was = idx; playAt(was); }
+      updateUI();
+      toast('배속 ' + S.speed.toFixed(1) + 'x');
+    });
+    $('plVoice').addEventListener('click', function () {
+      if (idx >= 0 && mode === 'speech' && !manifestHas(queue[idx].code, queue[idx].chap)) {
+        toast('이 장은 기기 음성으로 재생 중입니다. (AI 성우는 1주차부터 준비)');
+        return;
+      }
+      S.voice = S.voice === 'f' ? 'm' : 'f'; saveSettings();
+      if (playing && idx >= 0) { var i = idx; playAt(i); }
+      updateUI();
+      toast(S.voice === 'f' ? '여성 목소리' : '남성 목소리');
+    });
+    if (speech && speech.addEventListener) speech.addEventListener('voiceschanged', function () {});
+    return { setQueue: setQueue, playAt: playAt, toggle: toggle, stop: stop, updateUI: updateUI, next: toNext, prev: toPrev };
+  })();
+
+  function loadAudioManifest() {
+    return fetch('audio/manifest.json', { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { audioManifest = j && j.chapters ? j : null; })
+      .catch(function () { audioManifest = null; });
+  }
+
+  /* ─────────────────────────── 시트·설정 연결 ─────────────────────────── */
+  function openSheet(id) { $(id).classList.add('open'); }
+  function closeSheet(id) { $(id).classList.remove('open'); }
+
+  function fillVersionSelects() {
+    ['rdVersion', 'selVersion'].forEach(function (id) {
+      var s = $(id);
+      s.innerHTML = '';
+      VERSIONS.forEach(function (v) {
+        var o = el('option', null, v.name);
+        o.value = v.k;
+        s.appendChild(o);
+      });
+      s.value = S.version;
+    });
+  }
+
+  function syncSettingUI() {
+    $('inpStart').value = S.startDate;
+    $('inpCohort').value = S.cohort;
+    $('selVersion').value = S.version;
+    $('rdVersion').value = S.version;
+    ['segFont', 'rdFont'].forEach(function (id) {
+      document.querySelectorAll('#' + id + ' button').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.f === S.font));
+      });
+    });
+    document.querySelectorAll('#segTheme button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.t === S.theme));
+    });
+    document.querySelectorAll('#segVoice button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === S.voice));
+    });
+    $('settingsInfo').textContent =
+      '1일차 ' + S.startDate + ' · 150일째 ' + (DATES[149] ? iso(DATES[149]) : '') +
+      ' · 지원 역본 ' + VERSIONS.length + '종';
+  }
+
+  function applyVersion(v) {
+    S.version = v; saveSettings();
+    fillVersionSelects();
+    if (readerOpen) renderReader();
+    AUDIO.updateUI();
+    toast('역본: ' + VER[v].name);
+  }
+
+  function applyStartDate(v) {
+    var d = parseISO(v);
+    if (!d) { toast('날짜 형식이 올바르지 않습니다.'); return; }
+    S.startDate = v; saveSettings();
+    buildDates(S.startDate);
+    if (S.startDate && d.getDay() !== 1) {
+      /* 시작일이 월요일이 아니어도 일요일은 자동으로 건너뜁니다 */
+    }
+    var t = currentDayIndex();
+    selected = t.idx; todayMode = t.mode;
+    renderAll();
+    syncSettingUI();
+    if (readerOpen) { renderReader(); AUDIO.setQueue(chaptersOf(selected)); }
+    toast('시작일 ' + dateLong(DATES[0]) + ' — 150일째 ' + dateLong(DATES[149]));
+  }
+
+  function renderProgressGrid() {
+    var g = $('progGrid');
+    g.innerHTML = '';
+    PLAN.days.forEach(function (d, i) {
+      var c = el('button', 'pg-cell' + (DONE[d.day] ? ' done' : '') + (i === selected ? ' cur' : ''), String(d.day));
+      c.title = d.label;
+      c.addEventListener('click', function () {
+        closeSheet('progressWrap');
+        selected = i; todayMode = 'plan';
+        renderAll();
+        openReader(i);
+      });
+      g.appendChild(c);
+    });
+  }
+
+  function markDone(dayNo, on) {
+    if (on) DONE[dayNo] = 1; else delete DONE[dayNo];
+    store(LS_DONE, DONE);
+    renderToday(); renderProgress(); renderWeekStrip(); renderDayList();
+    if ($('progressWrap').classList.contains('open')) renderProgressGrid();
+  }
+
+  /* ─────────────────────────── 이벤트 연결 ─────────────────────────── */
+  function bind() {
+    $('btnRead').addEventListener('click', function () { openReader(selected); });
+    $('btnMarkRead').addEventListener('click', function () {
+      var d = PLAN.days[selected].day;
+      var on = !DONE[d];
+      markDone(d, on);
+      toast(on ? d + '일차 읽음 완료 ✓' : d + '일차 완료를 해제했습니다');
+    });
+    $('btnPrevDay').addEventListener('click', function () {
+      if (selected > 0) { selected--; todayMode = 'plan'; renderAll(); }
+    });
+    $('btnNextDay').addEventListener('click', function () {
+      if (selected < PLAN.days.length - 1) { selected++; todayMode = 'plan'; renderAll(); }
+    });
+    $('btnJumpToday').addEventListener('click', function () {
+      var t = currentDayIndex();
+      selected = t.idx; todayMode = t.mode;
+      renderAll(); toast('오늘(' + iso(todayDate()) + ')로 이동');
+    });
+    $('rdClose').addEventListener('click', closeReader);
+    $('rdMarkDone').addEventListener('click', function () {
+      var d = PLAN.days[currentDay].day;
+      markDone(d, true);
+      toast(d + '일차 읽음 완료 ✓');
+    });
+    $('rdSettings').addEventListener('click', function () { openSheet('settingsWrap'); });
+
+    $('btnSettings').addEventListener('click', function () { syncSettingUI(); openSheet('settingsWrap'); });
+    $('btnProgress').addEventListener('click', function () { renderProgressGrid(); openSheet('progressWrap'); });
+    document.querySelectorAll('[data-close]').forEach(function (b) {
+      b.addEventListener('click', function () { closeSheet(b.dataset.close + 'Wrap'); });
+    });
+
+    $('inpStart').addEventListener('change', function () { applyStartDate(this.value); });
+    $('inpCohort').addEventListener('input', function () {
+      S.cohort = this.value.trim().slice(0, 8); saveSettings(); syncSettingUI();
+    });
+    $('selVersion').addEventListener('change', function () { applyVersion(this.value); });
+    $('rdVersion').addEventListener('change', function () { applyVersion(this.value); });
+
+    ['segFont', 'rdFont'].forEach(function (id) {
+      document.querySelectorAll('#' + id + ' button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          S.font = b.dataset.f; saveSettings(); syncSettingUI();
+        });
+      });
+    });
+    document.querySelectorAll('#segTheme button').forEach(function (b) {
+      b.addEventListener('click', function () { S.theme = b.dataset.t; saveSettings(); syncSettingUI(); });
+    });
+    document.querySelectorAll('#segVoice button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        S.voice = b.dataset.v; saveSettings(); syncSettingUI(); AUDIO.updateUI();
+      });
+    });
+    $('btnResetStart').addEventListener('click', function () {
+      S.startDate = DEFAULTS.startDate; S.cohort = DEFAULTS.cohort;
+      saveSettings(); buildDates(S.startDate);
+      var t = currentDayIndex(); selected = t.idx; todayMode = t.mode;
+      renderAll(); syncSettingUI();
+      toast('시작일을 ' + DEFAULTS.startDate + '(' + DEFAULTS.cohort + ')로 되돌렸습니다');
+    });
+    $('btnClearCache').addEventListener('click', function () {
+      cacheClearAll().then(function () {
+        toast('저장된 본문을 지웠습니다.');
+        if (readerOpen) renderReader();
+      });
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && readerOpen) closeReader();
+    });
+  }
+
+  /* ─────────────────────────── 시작 ─────────────────────────── */
+  function boot() {
+    loadSettings();
+    saveSettings();
+    buildDates(S.startDate);
+    fillVersionSelects();
+    bind();
+
+    fetch('data/plan.json').then(function (r) { return r.json(); }).then(function (plan) {
+      PLAN = plan;
+      PLAN.books.forEach(function (b) { BOOK[b.c] = b; });
+      DONE = load(LS_DONE, {}) || {};
+      var t = currentDayIndex();
+      selected = t.idx; todayMode = t.mode;
+      renderAll();
+      syncSettingUI();
+      loadAudioManifest().then(function () { AUDIO.updateUI(); });
+    }).catch(function (e) {
+      $('todayRange').textContent = '통독표를 불러오지 못했습니다';
+      $('todayMeta').textContent = String(e && e.message || e);
+    });
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

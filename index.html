@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4d3a">
+<title>천산 성경통독 5기</title>
+<meta name="description" content="천산 성경통독 5기 성경 읽기·낭독 앱. 25주 150일 통독표와 AI 성우 낭독.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="성경통독">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">✝</span>
+    <span class="brand-text"><b id="brandTitle">천산 성경통독</b><i id="brandCohort">5기</i></span>
+  </div>
+  <div class="top-actions">
+    <button class="icon-btn" id="btnProgress" title="전체 진도" aria-label="전체 진도">진도</button>
+    <button class="icon-btn" id="btnSettings" title="설정" aria-label="설정">⚙</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="today" id="todayCard">
+    <div class="today-top">
+      <span class="today-label">오늘의 말씀</span>
+      <span class="today-date" id="todayDate">—</span>
+    </div>
+    <div class="today-range" id="todayRange">불러오는 중…</div>
+    <div class="today-meta" id="todayMeta"></div>
+    <div class="today-btns">
+      <button class="btn primary" id="btnRead">본문 읽기</button>
+      <button class="btn ghost" id="btnMarkRead">읽음 완료</button>
+    </div>
+    <div class="today-nav">
+      <button class="link-btn" id="btnPrevDay">← 이전 날</button>
+      <button class="link-btn" id="btnNextDay">다음 날 →</button>
+    </div>
+  </section>
+
+  <section class="progress-card">
+    <div class="pc-head">
+      <span>전체 진도</span>
+      <span id="pcCount">0 / 150일</span>
+    </div>
+    <div class="bar"><i id="pcBar" style="width:0%"></i></div>
+    <div class="pc-foot" id="pcFoot">읽은 날 0일 · 0%</div>
+  </section>
+
+  <section class="picker">
+    <div class="section-head">
+      <h2>통독표</h2>
+      <button class="link-btn" id="btnJumpToday">오늘로</button>
+    </div>
+    <div class="week-strip" id="weekStrip" role="tablist"></div>
+    <div class="day-list" id="dayList"></div>
+  </section>
+
+  <footer class="fineprint">
+    <p>본문 출처: 대한성서공회(개역개정·새번역·공동번역 개정판·개역한글), Bible Hub(ESV). 저작권은 각 출판사에 있습니다.</p>
+    <p>낭독 음성: AI 신경망 음성(edge-tts) · 미리 준비되지 않은 장은 기기 음성으로 읽습니다.</p>
+  </footer>
+</main>
+
+<!-- 읽기 화면 -->
+<div class="reader" id="reader" aria-hidden="true">
+  <div class="reader-bar">
+    <button class="icon-btn" id="rdClose" aria-label="닫기">✕</button>
+    <div class="rd-mid">
+      <div class="rd-day" id="rdDay">1일차</div>
+      <div class="rd-range" id="rdRange">창세기 1~8장</div>
+    </div>
+    <button class="icon-btn" id="rdSettings" aria-label="설정">Aa</button>
+  </div>
+  <div class="version-row">
+    <select id="rdVersion" aria-label="역본 선택"></select>
+    <div class="seg" id="rdFont">
+      <button data-f="s">가</button><button data-f="n">가</button><button data-f="l">가</button><button data-f="xl">가</button>
+    </div>
+  </div>
+  <div class="reader-scroll" id="readerScroll">
+    <div class="chapter-list" id="chapterList"></div>
+    <div class="reader-end">
+      <div id="rdEndText">오늘 분량 끝</div>
+      <button class="btn primary wide" id="rdMarkDone">오늘 분량 읽음 완료</button>
+    </div>
+  </div>
+</div>
+
+<!-- 하단 오디오 플레이어 -->
+<div class="player" id="player">
+  <div class="pl-seek"><i id="plSeekBar"></i><input type="range" id="plSeek" min="0" max="1000" value="0" step="1" aria-label="재생 위치" disabled></div>
+  <div class="pl-main">
+    <button class="pl-btn" id="plPrev" aria-label="이전 장">⏮</button>
+    <button class="pl-btn play" id="plPlay" aria-label="재생">▶</button>
+    <button class="pl-btn" id="plNext" aria-label="다음 장">⏭</button>
+    <div class="pl-info">
+      <div class="pl-title" id="plTitle">재생할 장 선택</div>
+      <div class="pl-sub" id="plSub">본문에서 ▶를 눌러 주세요</div>
+    </div>
+    <button class="pl-chip" id="plSpeed">1.0x</button>
+    <button class="pl-chip" id="plVoice">여성</button>
+  </div>
+</div>
+
+<!-- 설정 시트 -->
+<div class="sheet-wrap" id="settingsWrap" aria-hidden="true">
+  <div class="sheet-backdrop" data-close="settings"></div>
+  <div class="sheet" role="dialog" aria-label="설정">
+    <div class="sheet-grip"></div>
+    <h3>설정</h3>
+
+    <label class="field">
+      <span>개강 시작일 (1일차)</span>
+      <input type="date" id="inpStart">
+    </label>
+    <p class="hint">주일(일요일)은 빼고 월~토 주 6일로 25주 150일이 자동 계산됩니다.</p>
+
+    <label class="field">
+      <span>기수 이름</span>
+      <input type="text" id="inpCohort" maxlength="8" placeholder="5기">
+    </label>
+
+    <div class="field">
+      <span>역본</span>
+      <select id="selVersion"></select>
+    </div>
+
+    <div class="field">
+      <span>글자 크기</span>
+      <div class="seg big" id="segFont">
+        <button data-f="s">작게</button><button data-f="n">보통</button><button data-f="l">크게</button><button data-f="xl">아주 크게</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>바탕</span>
+      <div class="seg big" id="segTheme">
+        <button data-t="light">밝게</button><button data-t="sepia">눈편한</button><button data-t="dark">어둡게</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>AI 성우</span>
+      <div class="seg big" id="segVoice">
+        <button data-v="f">여성</button><button data-v="m">남성</button>
+      </div>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn ghost" id="btnResetStart">시작일 되돌리기 (2027-01-04)</button>
+      <button class="btn ghost" id="btnClearCache">저장된 본문 비우기</button>
+    </div>
+    <p class="hint" id="settingsInfo"></p>
+  </div>
+</div>
+
+<!-- 진도 시트 -->
+<div class="sheet-wrap" id="progressWrap" aria-hidden="true">
+  <div class="sheet-backdrop" data-close="progress"></div>
+  <div class="sheet" role="dialog" aria-label="전체 진도">
+    <div class="sheet-grip"></div>
+    <h3>전체 진도</h3>
+    <div class="prog-top"><b id="pgPct">0%</b><span id="pgCount">0 / 150일</span></div>
+    <div class="bar big"><i id="pgBar" style="width:0%"></i></div>
+    <div class="prog-grid" id="progGrid"></div>
+    <p class="hint">날짜를 눌러 그 날로 이동합니다. 체크한 날은 이 기기에 저장됩니다.</p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

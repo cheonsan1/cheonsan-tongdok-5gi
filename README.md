@@ -1,0 +1,59 @@
+# 천산 성경통독 5기 — 읽기·낭독 웹앱
+
+천산중앙교회 성경통독반 5기(25주 · 150일) 전용 성경 읽기 앱입니다.
+스마트폰에서 통독표를 따라 본문을 읽고, AI 성우 낭독으로 들을 수 있습니다.
+
+- 앱: <https://cheonsan1.github.io/cheonsan-tongdok-5gi/>
+- 통독표: 2027-01-04(월) 개강 · 주일 제외 월~토 · 25주 150일 · 66권 1,189장
+- 홈 화면에 추가하면 앱처럼 열립니다(PWA).
+
+## 기능
+
+| 항목 | 내용 |
+| --- | --- |
+| 오늘의 말씀 | 오늘 날짜에 맞는 통독 분량 자동 표시(개강 전에는 1일차) |
+| 시작일 변경 | 설정에서 개강 시작일·기수 이름(5기/6기 등)을 바꾸면 1~150일차 날짜가 주일 제외 월~토 규칙으로 즉시 재계산 |
+| 역본 | 개역개정 · 새번역 · 공동번역 개정판 · 개역한글 · ESV |
+| 낭독 | AI 신경망 음성(edge-tts) MP3, 0.8/1.0/1.2/1.5 배속, 여성/남성, 다음 장 자동 이어듣기. MP3가 없는 장은 기기 음성(Web Speech)으로 자동 대체 |
+| 진도 | 날짜별 읽음 체크, 150일 진도율, 전체 진도 그리드 |
+| 화면 | 글자 크기 4단계, 밝게/눈편한/어둡게, 모바일 우선 |
+| 저장 | 설정·진도는 localStorage, 본문은 IndexedDB(같은 장은 다시 받지 않음) |
+
+## 본문 출처
+
+| 역본 | 출처 | 방식 |
+| --- | --- | --- |
+| 개역개정·새번역·공동번역 개정판 | 대한성서공회 `korbibReadpage.php` | `r.jina.ai` 경유(브라우저 CORS 우회) |
+| 개역한글 | bolls.life `KRV` | 직접 호출 |
+| ESV | Bible Hub | `r.jina.ai` 경유 |
+
+저작권은 각 출판사에 있습니다. 앱은 본문을 저장·재배포하지 않고 읽을 때 출판사 사이트에서 받아
+기기(IndexedDB)에 임시 보관합니다.
+
+## 낭독 음성 만들기
+
+```bash
+pip install edge-tts                 # ffmpeg도 필요(재인코딩용)
+python3 scripts/generate_audio.py --days 1-7 --voices f,m --out audio_out --update-manifest
+gh release upload audio-v1 audio_out/*.mp3
+```
+
+- 파일 이름: `GAE_<권코드>_<장3자리>_<f|m>.mp3` (예: `GAE_GEN_001_f.mp3`)
+- 음성: 여성 `ko-KR-SunHiNeural`, 남성 `ko-KR-InJoonNeural`
+- 전체 150일: `--all --workers 6 --skip-existing`
+- GitHub Actions(`.github/workflows/generate-audio.yml`)에서 일차 범위를 넣어 실행하면
+  Release(`audio-v1`) 업로드와 `audio/manifest.json` 갱신까지 자동으로 됩니다.
+
+## 데이터
+
+- `data/plan.json` — 150일 통독표(일차·주차·권·장 범위). 원본: `천산_성경통독_5기(1월4일 월요일 시작).hwpx`
+- `tests/test_plan.py` — 150일·1,189장·66권 누락/중복 0건, 날짜 계산 규칙 검증
+
+```bash
+python3 tests/test_plan.py
+```
+
+## 기수 바꿔 쓰기
+
+설정(⚙) → 개강 시작일을 새 기수 첫 날(월요일 권장)로, 기수 이름을 `6기`로 바꾸면 됩니다.
+`시작일 되돌리기`를 누르면 2027-01-04 · 5기로 돌아갑니다.

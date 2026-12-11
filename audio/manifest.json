@@ -1,0 +1,7 @@
+{
+ "v": 1,
+ "version": "GAE",
+ "base": "https://github.com/cheonsan1/cheonsan-tongdok-5gi/releases/download/audio-v1/",
+ "chapters": [],
+ "voices": ["f", "m"]
+}
