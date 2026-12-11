@@ -165,12 +165,12 @@
   }
 
   /* ── 인쇄(PDF) ────────────────────────── */
-  @page{size:A4;margin:0}
+  @page{size:letter;margin:0}
   @media print{
     html,body{background:#fff}
     .web-bar,.toc,.web-foot{display:none !important}
     .page{
-      width:210mm; height:297mm; max-width:none; margin:0; padding:14mm 15mm 10mm;
+      width:8.5in; height:11in; max-width:none; margin:0; padding:13mm 15mm 9mm;
       border-radius:0; box-shadow:none; background:var(--card);
       font-size:10.4pt; line-height:1.6; break-after:page; page-break-after:always; overflow:hidden;
     }
