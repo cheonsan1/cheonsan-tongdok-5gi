@@ -849,7 +849,7 @@
         toast(e.message);
       });
     };
-    var b2 = el('button', 'at-soft-btn', '4기 누적 독수 가져오기');
+    var b2 = el('button', 'at-soft-btn', '1~4기 전체 누적 독수 가져오기');
     var loaded = null;
     b2.onclick = function () {
       if (loaded) {
@@ -858,7 +858,7 @@
           if (!r || !r.ok) throw new Error((r && r.error) || '적용하지 못했습니다');
           toast('누적 독수 반영 · 새로 ' + r.added + '명, 갱신 ' + r.updated + '명');
           loadAdminData();
-        }).catch(function (e) { b2.disabled = false; b2.textContent = '4기 누적 독수 가져오기'; toast(e.message); });
+        }).catch(function (e) { b2.disabled = false; b2.textContent = '1~4기 전체 누적 독수 가져오기'; toast(e.message); });
         return;
       }
       b2.disabled = true; b2.textContent = '불러오는 중…';
@@ -870,7 +870,7 @@
         b2.disabled = false;
         b2.textContent = loaded.length + '명 적용하기';
       }).catch(function (e) {
-        b2.disabled = false; b2.textContent = '4기 누적 독수 가져오기';
+        b2.disabled = false; b2.textContent = '1~4기 전체 누적 독수 가져오기';
         toast(e.message);
       });
     };
