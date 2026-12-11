@@ -529,9 +529,17 @@
       return (audioManifest.chapters || []).indexOf(key) >= 0 &&
         (!audioManifest.version || audioManifest.version === S.version);
     }
-    function mp3Url(code, chap) {
+    function audioBase(code, chap) {
       if (!audioManifest) return '';
-      return audioManifest.base + 'GAE_' + code + '_' + pad3(chap) + '_' + S.voice + '.mp3';
+      var key = code + '.' + chap;
+      // bases[장키] 가 있으면 그 저장소를, 없으면 공통 base 를 쓴다 (저장소를 나눠 담을 때)
+      var b = audioManifest.bases && audioManifest.bases[key];
+      return b || audioManifest.base || '';
+    }
+    function mp3Url(code, chap) {
+      var b = audioBase(code, chap);
+      if (!b) return '';
+      return b + 'GAE_' + code + '_' + pad3(chap) + '_' + S.voice + '.mp3';
     }
     function label(i) {
       if (i < 0 || i >= queue.length) return '재생할 장 선택';
