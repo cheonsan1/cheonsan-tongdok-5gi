@@ -560,6 +560,11 @@ function delMember_(p) {
   for (var i = 0; i < rows.length; i++) if (norm_(rows[i].name) === name) { hit = rows[i]; break; }
   if (!hit) throw new Error('명단에 없는 이름입니다');
   sh_(SH.main).deleteRow(hit.row);
+  // 이름을 지우면 본인 확인 4자리도 함께 지운다(남겨 두면 같은 이름을 다시 등록했을 때 옛 4자리에 묶인다).
+  var pins = pinRows_();
+  for (var j = 0; j < pins.length; j++) {
+    if (norm_(pins[j].name) === name) { sh_(SH.pin).deleteRow(pins[j].row); break; }
+  }
   setConf_('마지막갱신', now_());
   return { ok: true, name: hit.name, total: rosterRows_().length };
 }
