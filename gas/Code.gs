@@ -567,18 +567,27 @@ function setup() {
 }
 
 function ensureConf_() {
+  // 설정 탭은 항상 같은 순서·같은 행을 쓴다 (대시보드 수식이 행을 직접 가리키기 때문)
   var s = sh_(SH.conf);
-  var v = s.getDataRange().getValues();
-  var have = {};
-  for (var i = 1; i < v.length; i++) if (v[i][0]) have[String(v[i][0]).trim()] = true;
-  if (!have['기수']) s.appendRow(['기수', '5기']);
-  if (!have['시작일']) s.appendRow(['시작일', '2027-01-04']);
-  if (!have['총일차']) s.appendRow(['총일차', 150]);
-  if (!have['관리자비밀번호']) s.appendRow(['관리자비밀번호', hashPw_(DEFAULT_PW)]);
-  if (!have['마지막갱신']) s.appendRow(['마지막갱신', now_()]);
-  if (!have['시트ID']) s.appendRow(['시트ID', SHEET_ID]);
-  if (!have['버전']) s.appendRow(['버전', 'v1 2026-12-11']);
-  s.getRange(1, 1, 1, 2).setValues([['항목', '값']]);
+  var cur = confMap_();
+  var order = [
+    ['기수', '5기'],
+    ['시작일', '2027-01-04'],
+    ['총일차', 150],
+    ['관리자비밀번호', hashPw_(DEFAULT_PW)],
+    ['마지막갱신', now_()],
+    ['시트ID', SHEET_ID],
+    ['버전', 'v1 2026-12-11'],
+    ['비고', '']
+  ];
+  var rows = [['항목', '값']];
+  order.forEach(function (d) {
+    var v = cur[d[0]];
+    rows.push([d[0], (v == null || v === '') ? d[1] : v]);
+  });
+  var had = s.getLastRow();
+  s.getRange(1, 1, rows.length, 2).setValues(rows);
+  if (had > rows.length) s.getRange(rows.length + 1, 1, had - rows.length, 2).clearContent();
 }
 
 function buildConfSheet_() {
@@ -692,7 +701,7 @@ function buildDash_() {
   s.getRange('B4').setFormula('=' + SH.conf + '!B3').setNumberFormat('yyyy-mm-dd (ddd)');
   s.getRange('B5').setFormula('=COUNTA(' + SH.main + '!A2:A' + MAX_ROWS + ')');
   s.getRange('B6').setFormula('=TODAY()').setNumberFormat('yyyy-mm-dd (ddd)');
-  s.getRange('B7').setFormula('=IF($B$6<' + SH.conf + '!B3,0,MIN(' + SH.conf + '!B4,NETWORKDAYS.INTL(' + SH.conf + '!B3,$B$6,"0000001")))');
+  s.getRange('B7').setFormula('=IF($B$6<' + SH.conf + '!B3,0,MIN(' + SH.conf + '!B4,NETWORKDAYS.INTL(' + SH.conf + '!B3,$B$6,"0000001")))').setNumberFormat('0');
   s.getRange('B8').setFormula('=IF($B$7<1,0,COUNTIF(INDEX(' + SH.main + '!$G$2:' + colName_(DAY_COL_START + total - 1) + '$' + MAX_ROWS + ',0,$B$7),"완독"))');
   s.getRange('B9').setFormula('=IF($B$7<1,$B$5,MAX(0,$B$5-$B$8))');
   s.getRange('B10').setFormula('=IFERROR(AVERAGE(' + SH.main + '!E2:E' + MAX_ROWS + '),0)').setNumberFormat('0.0%');
