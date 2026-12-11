@@ -27,6 +27,12 @@
 출석·완독 연동 구조와 운영 방법은 [docs/attendance-sync.md](docs/attendance-sync.md), 서버 코드는
 [gas/Code.gs](gas/Code.gs) 에 있습니다.
 
+## 로고
+
+교회 로고 원본은 `assets/`에 있습니다(흰 배경을 뺀 PNG). 헤더 왼쪽 심볼(`symbol-cheonsan.png`),
+푸터 명패(한글 `logo-cheonsan-ko.png` + 영문 `wordmark-cheonsan-en.png`), 홈 화면 아이콘
+`icons/icon-192·512·maskable-512·180·1024.png`(초록 바탕 + 분홍 십자가 심볼)에 씁니다.
+
 ## 본문 출처
 
 | 역본 | 출처 | 방식 |
