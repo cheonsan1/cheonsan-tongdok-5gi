@@ -5,12 +5,31 @@
  .dev{background:#fff;border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.18);overflow:hidden}
  .cap{font-size:12px;font-weight:700;color:#555;padding:6px 10px;background:#f6f4ef;border-bottom:1px solid #ddd}
  iframe{border:0;display:block;background:#fff}
+ body.only .dev{display:none}
 </style></head>
 <body>
- <div class="dev"><div class="cap">iPhone 390 × 844</div>
+ <div class="dev" data-w="390"><div class="cap">iPhone 390 × 844</div>
    <iframe src="../?preview=1" width="390" height="844"></iframe></div>
- <div class="dev"><div class="cap">태블릿 768 × 844</div>
+ <div class="dev" data-w="768"><div class="cap">태블릿 768 × 844</div>
    <iframe src="../?preview=2" width="768" height="844"></iframe></div>
- <div class="dev"><div class="cap">데스크톱 1280 × 844</div>
+ <div class="dev" data-w="1280"><div class="cap">데스크톱 1280 × 844</div>
    <iframe src="../?preview=3" width="1280" height="844"></iframe></div>
+<script>
+ /* 미리보기 옵션: ?only=390|768|1280 한 폭만, ?y=스크롤 위치, ?theme=dark|sepia */
+ var q = new URLSearchParams(location.search);
+ var only = q.get('only'), y = parseInt(q.get('y') || '0', 10), theme = q.get('theme') || '';
+ if (only) {
+   document.body.classList.add('only');
+   var keep = document.querySelector('.dev[data-w="' + only + '"]');
+   if (keep) keep.style.display = 'block';
+ }
+ Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (f) {
+   f.addEventListener('load', function () {
+     try {
+       if (theme) f.contentDocument.documentElement.setAttribute('data-theme', theme);
+       if (y) f.contentWindow.scrollTo(0, y);
+     } catch (e) {}
+   });
+ });
+</script>
 </body></html>
