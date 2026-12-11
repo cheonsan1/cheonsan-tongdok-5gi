@@ -138,6 +138,19 @@
   .help-box h3{margin:0 0 8px;font-size:.98em}
   .help-box p{margin:0;font-size:.86em;color:var(--ink2)}
   .help-box .addr{font-family:"SFMono-Regular",Consolas,monospace;font-size:.82em;color:var(--green);word-break:break-all}
+  .cover-band{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;
+    margin:26px 0 0;padding-top:16px;border-top:1px solid var(--line);color:var(--ink2);font-size:.82em;font-weight:600}
+  .cover-band b{color:var(--green);font-weight:800}
+  .cover-band i{width:4px;height:4px;border-radius:50%;background:var(--gold);opacity:.7}
+  .icon-note{display:flex;align-items:center;gap:14px;margin-top:16px;padding:14px 16px;border-radius:16px;
+    background:var(--soft);border:1px solid var(--line)}
+  .icon-note img{flex:none;width:64px;height:64px;border-radius:15px;border:1px solid var(--line);
+    box-shadow:0 4px 12px rgba(60,45,15,.16);background:#fff}
+  .icon-note b{display:block;font-size:.92em}
+  .icon-note p{margin:3px 0 0;font-size:.82em;color:var(--ink2);line-height:1.5}
+  .help-box{display:flex;align-items:center;gap:18px}
+  .help-box .help-txt{flex:1;min-width:0}
+  .help-qr{flex:none;width:104px;height:104px;border-radius:10px;background:#fff;border:1px solid var(--line)}
   .closing{margin:20px 0 0;text-align:center;color:var(--ink2);font-size:.86em;line-height:1.7}
   .closing b{color:var(--green)}
 
@@ -184,6 +197,10 @@
     .cover h1{font-size:2.35em}
     .cover-shot img{max-width:none;width:62mm;border-radius:5mm}
     .addr-card img{width:29mm;height:29mm}
+    .cover-band{margin-top:8mm;padding-top:5mm;font-size:.84em}
+    .icon-note{gap:5mm;padding:4mm 5mm;margin-top:4mm}
+    .icon-note img{width:19mm;height:19mm;border-radius:5mm}
+    .help-qr{width:27mm;height:27mm}
     .figs{gap:4mm;margin-top:4.5mm}
     .figs img{border-radius:4mm;box-shadow:none}
     .figs figcaption{font-size:.66em;margin-top:2mm}
@@ -258,6 +275,12 @@
     </figure>
   </div>
 
+  <div class="cover-band">
+    <span><b>2027년 1월 4일(월)</b> 개강</span><i></i>
+    <span>25주 · 150일</span><i></i>
+    <span>월~토 읽고 주일은 쉽니다</span>
+  </div>
+
   <div class="p-foot"><span><b>천산중앙교회</b> · 성경통독 5기</span><span>1 / 6</span></div>
 </section>
 
@@ -308,6 +331,14 @@
 
   <div class="callout">
     <p><b>설치가 잘 되었는지 확인해 보세요</b> — 홈 화면에 생긴 <b>‘성경통독’</b> 아이콘을 눌렀을 때, 위쪽에 인터넷 주소창이 없이 앱처럼 열리면 잘 설치된 것입니다.</p>
+  </div>
+
+  <div class="icon-note">
+    <img src="../icons/icon-192.png" alt="홈 화면에 생기는 성경통독 앱 아이콘">
+    <div>
+      <b>홈 화면에 생기는 아이콘</b>
+      <p>초록 바탕에 빨간 십자가 그려진 아이콘입니다. 이름은 ‘성경통독’.</p>
+    </div>
   </div>
 
   <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>2 / 6</span></div>
@@ -466,9 +497,12 @@
   </dl>
 
   <div class="help-box">
-    <h3>앱 주소</h3>
-    <p class="addr">https://cheonsan1.github.io/cheonsan-tongdok-5gi/</p>
-    <p style="margin-top:8px">이 안내서는 <b>앱 안에서</b>도 언제든 다시 보실 수 있습니다.</p>
+    <div class="help-txt">
+      <h3>앱 주소</h3>
+      <p class="addr">https://cheonsan1.github.io/cheonsan-tongdok-5gi/</p>
+      <p style="margin-top:8px">이 안내서는 <b>앱 안에서</b>도 언제든 다시 보실 수 있습니다.</p>
+    </div>
+    <img class="help-qr" src="img/qr-app.png" alt="성경통독 앱 주소 QR 코드">
   </div>
 
   <p class="closing">말씀을 날마다 가까이하는 한 해가 되기를 기도합니다.<br><b>천산중앙교회</b></p>
