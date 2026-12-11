@@ -15,7 +15,7 @@
     roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
     me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
     view: 'home', admin: null, adminTab: 'today', adminRange: 'today',
-    pinMode: null, rosterTs: 0,
+    pinMode: null, rosterTs: 0, rosterFresh: 0,
     pending: false, rosterLoaded: false, rosterError: ''
   };
 
@@ -120,6 +120,7 @@
       A.roster = r.list || [];
       A.rosterLoaded = true;
       A.rosterTs = Date.now();
+      A.rosterFresh = Date.now();
       save(LS_ROSTER, { ts: Date.now(), cohort: A.cohort, list: A.roster });
       return r;
     });
@@ -154,6 +155,7 @@
     if (A.me) tasks.push(refreshMe().catch(function () { return null; }));
     Promise.all(tasks).then(function () {
       if (A.mine && A.mine.days) { /* done */ }
+      syncPinState();
       render();
       flushQueue();
     });
@@ -242,6 +244,19 @@
   function memberOf(name) {
     for (var i = 0; i < A.roster.length; i++) if (A.roster[i].n === name) return A.roster[i];
     return null;
+  }
+
+  /** 서버에 이 회원의 4자리가 없는데 기기에 옛 토큰만 남아 있으면(관리자가 초기화),
+   *  그 토큰을 버리고 새 4자리를 정하게 한다. (서버는 PIN 없는 회원을 통과시키므로 앱에서 맞춘다) */
+  function syncPinState() {
+    if (!A.me || !A.me.token) return;
+    if (!A.rosterFresh || Date.now() - A.rosterFresh > 600000) return;
+    var m = memberOf(A.me.name);
+    if (!m || m.hasPin) return;
+    A.me = { name: A.me.name };
+    save(LS_ME, A.me);
+    A.pinMode = 'set';
+    A.view = 'pin';
   }
 
   function renderPin(body, t) {
@@ -342,7 +357,11 @@
     A.view = A.me ? 'pin' : 'pick';
     render();
     toast(msg || '본인 확인이 필요합니다');
-    refreshRoster().then(function () { render(); }).catch(function () {});
+    refreshRoster().then(function () {
+      var m = memberOf(name || '');
+      if (m && !m.hasPin) A.pinMode = 'set';   // 관리자가 초기화했으면 새 4자리를 정하게
+      render();
+    }).catch(function () {});
   }
 
   /* ── 내 출석 ─────────────────────────── */
