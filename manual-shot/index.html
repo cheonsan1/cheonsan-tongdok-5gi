@@ -83,6 +83,11 @@ async function run(){
   await wait(1600);
   var w = f.contentWindow, d = f.contentDocument;
   mockApi(w);
+  try {
+    var st = d.createElement('style');
+    st.textContent = '::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}html{scrollbar-width:none!important}';
+    d.head.appendChild(st);
+  } catch(e) {}
   var h = function(id){ return d.getElementById(id); };
 
   if (STATE === 'home') { await wait(600); return; }
