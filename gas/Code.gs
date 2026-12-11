@@ -127,6 +127,7 @@ function route_(action, p) {
     case 'register': return withAdmin_(p, register_);
     case 'delMember': return withAdmin_(p, delMember_);
     case 'adjust': return withAdmin_(p, adjust_);
+    case 'delJuju': return withAdmin_(p, delJuju_);
     case 'seedJuju': return withAdmin_(p, seedJuju_);
     case 'changePw': return withAdmin_(p, changePw_);
     case 'upload': return upload_(p);
@@ -459,8 +460,22 @@ function adjust_(p) {
   return { ok: true, name: name, count: count };
 }
 
-function seedJuju_(p) {
-  var list = p.list || [];
+function delJuju_(p) {
+  var name = norm_(p.name);
+  var s = sh_(SH.juju);
+  var last = s.getLastRow();
+  if (last < 2) throw new Error('기록이 없습니다');
+  var v = s.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < v.length; i++) {
+    if (norm_(v[i][0]) === name) {
+      s.deleteRow(i + 2);
+      return { ok: true, name: p.name, deleted: true };
+    }
+  }
+  throw new Error('누적 기록에 없습니다');
+}
+
+function seedJuju_(p) {  var list = p.list || [];
   var s = sh_(SH.juju);
   var last = s.getLastRow();
   var v = last > 1 ? s.getRange(2, 1, last - 1, 5).getValues() : [];

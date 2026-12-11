@@ -391,3 +391,4 @@ html,body{max-width:100%;overflow-x:hidden}
 .at-table{max-width:100%;overflow:auto;-webkit-overflow-scrolling:touch}
 .at-admin{max-width:100%}
 .at-empty{white-space:pre-line}
+.at-mini-del{color:#a8452f;border-color:color-mix(in srgb,#c0392b 25%,var(--line));font-size:13px}

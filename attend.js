@@ -528,6 +528,9 @@
 
   function renderAdmin(body, t) {
     if (!A.admin || A.adminTab === 'login') return renderLogin(body);
+    var back = el('button', 'at-link', '← 내 출석으로');
+    back.onclick = function () { A.view = 'home'; render(); };
+    body.appendChild(back);
     var tabs = [
       ['today', '완독 현황'], ['juju', '누적 독수'], ['roster', '명단'], ['set', '설정']
     ];
@@ -707,6 +710,10 @@
       plus.onclick = function () { adjust(m.n, (m.c || 0) + 1); };
       ctrl.appendChild(minus); ctrl.appendChild(val); ctrl.appendChild(plus);
       row.appendChild(ctrl);
+      var del = el('button', 'at-mini at-mini-del', '×');
+      del.title = '누적 기록에서 지우기';
+      del.onclick = function () { delJuju(m.n); };
+      row.appendChild(del);
       tbl.appendChild(row);
     });
     if (!list.length) pane.appendChild(el('p', 'at-hint', '명단이 없습니다.'));
@@ -720,6 +727,15 @@
       list.forEach(function (m) { if (m.n === name) m.c = count; });
       paintAdminPane();
       toast(name + ' ' + count + '독');
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function delJuju(name) {
+    api('delJuju', { token: A.admin, name: name }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '지우지 못했습니다');
+      adminCache.juju = (adminCache.juju || []).filter(function (m) { return m.n !== name; });
+      paintAdminPane();
+      toast(name + ' 누적 기록을 지웠습니다');
     }).catch(function (e) { toast(e.message); });
   }
 
