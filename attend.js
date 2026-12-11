@@ -15,7 +15,7 @@
     roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
     me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
     view: 'home', admin: null, adminTab: 'today', team: '', adminRange: 'today',
-    pending: false
+    pending: false, rosterLoaded: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -131,6 +131,7 @@
       A.cohort = r.cohort || A.cohort;
       A.total = r.total || A.total;
       A.roster = r.list || [];
+      A.rosterLoaded = true;
       save(LS_ROSTER, { ts: Date.now(), cohort: A.cohort, list: A.roster });
       return r;
     });
@@ -224,7 +225,9 @@
     function drawNames(q) {
       listBox.innerHTML = '';
       if (!A.roster.length) {
-        listBox.appendChild(el('p', 'at-empty', '명단을 불러오는 중입니다…'));
+        listBox.appendChild(el('p', 'at-empty', A.rosterLoaded
+          ? '아직 등록된 명단이 없습니다.\n관리자 화면의 「명단」에서 이름을 등록해 주세요.'
+          : '명단을 불러오는 중입니다…'));
         return;
       }
       var items = A.roster.filter(function (m) {
