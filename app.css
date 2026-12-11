@@ -214,7 +214,7 @@ html[data-theme="dark"] .btn.primary{background:#e9f5ee;color:#132e24}
 }
 
 /* ── 출석·완독 화면 ──────────────────── */
-.attend{position:fixed;inset:0;z-index:65;background:var(--bg);display:flex;flex-direction:column;
+.attend{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;flex-direction:column;
   transform:translateY(101%);transition:transform .28s cubic-bezier(.3,.8,.3,1)}
 .attend.open{transform:none}
 .attend-bar{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;
