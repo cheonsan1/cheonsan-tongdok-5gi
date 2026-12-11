@@ -194,6 +194,12 @@
     .faq{gap:2.4mm}
     .help-box{padding:4mm 5mm}
     a{text-decoration:none;color:inherit}
+    /* 배경색(번호 배지·안내 상자)도 그대로 인쇄되도록 */
+    html,body,.page,.page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .p-foot{position:absolute;left:15mm;right:15mm;bottom:8mm;margin:0;padding-top:3mm}
+    .figs.two figure{text-align:center}
+    .figs.two img{width:58mm;margin:0 auto}
+    .cover .p-foot{bottom:8mm}
   }
 </style>
 </head>
@@ -298,6 +304,10 @@
   <div class="callout soft">
     <p><b>설치하면 좋은 점</b> — 홈 화면 아이콘 이름은 <b>‘성경통독’</b>입니다. 인터넷이 잠깐 끊겨도 보던 화면은 그대로 열립니다.</p>
     <p>이미 설치하셨는데 다시 설치 화면이 보이면, 이미 앱으로 열고 계신 것이니 그냥 쓰시면 됩니다.</p>
+  </div>
+
+  <div class="callout">
+    <p><b>설치가 잘 되었는지 확인해 보세요</b> — 홈 화면에 생긴 <b>‘성경통독’</b> 아이콘을 눌렀을 때, 위쪽에 인터넷 주소창이 없이 앱처럼 열리면 잘 설치된 것입니다.</p>
   </div>
 
   <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>2 / 6</span></div>
