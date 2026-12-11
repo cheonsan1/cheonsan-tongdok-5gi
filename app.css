@@ -36,8 +36,9 @@ select,input{font:inherit;color:inherit}
   border-bottom:1px solid var(--line);
 }
 .brand{display:flex;align-items:center;gap:9px;min-width:0}
-.logo{width:28px;height:28px;border-radius:9px;background:var(--accent);color:var(--accent-ink);
-  display:grid;place-items:center;font-size:15px;flex:none}
+.logo{width:auto;height:30px;flex:none;display:flex;align-items:center}
+.logo img{height:30px;width:auto;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.16))}
+html[data-theme="dark"] .logo img{filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
 .brand-text{display:flex;align-items:baseline;gap:6px;min-width:0}
 .brand-text b{font-size:17px;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand-text i{font-style:normal;font-size:12px;font-weight:700;color:var(--accent2);
@@ -107,6 +108,13 @@ html[data-theme="dark"] .btn.primary{background:#e9f5ee;color:#132e24}
 
 .fineprint{margin:24px 4px 10px;color:var(--ink3);font-size:11px;line-height:1.7}
 .fineprint p{margin:2px 0}
+/* 교회 로고 명패 (밝은 카드라 어두운 테마에서도 글자가 묻히지 않는다) */
+.brandmark{margin:26px 0 16px;padding:16px 18px 14px;background:#fff;border:1px solid var(--line);
+  border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:12px}
+.brandmark .bm-ko{width:min(232px,76%);height:auto;display:block}
+.brandmark .bm-sep{width:34px;height:3px;border-radius:99px;background:#e8305a;opacity:.4}
+.brandmark .bm-en{width:min(126px,44%);height:auto;display:block}
+@media (max-width:420px){ .brandmark{padding:14px 14px 12px;margin-top:22px} .logo,.logo img{height:27px} }
 
 /* ── 읽기 화면 ────────────────────────── */
 .reader{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;
