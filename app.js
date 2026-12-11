@@ -218,7 +218,7 @@
         var r = el('div', 'day-range', info.label);
         var sub = el('div', 'day-sub', wd(info.date) + '요일 · ' + info.chapters + '장');
         mid.appendChild(r); mid.appendChild(sub);
-        var ck = el('div', 'day-check', '✓');
+        var ck = el('div', 'day-check', '✓'); ck.setAttribute('aria-hidden', 'true');
         row.appendChild(no); row.appendChild(mid); row.appendChild(ck);
         row.addEventListener('click', function () { openReader(idx); });
         list.appendChild(row);

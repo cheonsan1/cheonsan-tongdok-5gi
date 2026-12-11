@@ -1,5 +1,5 @@
 /* 천산 성경통독 — 서비스 워커 (앱 껍데기 오프라인 캐시) */
-var CACHE = 'td5-shell-v1';
+var CACHE = 'td5-shell-v2';
 var SHELL = [
   './', './index.html', './app.css', './app.js', './manifest.webmanifest',
   './data/plan.json', './audio/manifest.json',
@@ -27,15 +27,14 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return;   // 본문 API·음원은 브라우저에 맡긴다
 
   if (url.pathname.endsWith('/data/plan.json') || url.pathname.endsWith('/audio/manifest.json')) {
-    e.respondWith(caches.open(CACHE).then(function (c) {
-      return c.match(req).then(function (hit) {
-        var net = fetch(req).then(function (res) {
-          if (res && res.ok) c.put(req, res.clone());
-          return res;
-        }).catch(function () { return hit; });
-        return hit || net;
-      });
-    }));
+    // 최신 목록이 중요하므로 네트워크 우선, 실패하면 캐시
+    e.respondWith(fetch(req).then(function (res) {
+      if (res && res.ok) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+      }
+      return res;
+    }).catch(function () { return caches.match(req); }));
     return;
   }
 
