@@ -128,7 +128,7 @@
     return api('me', { name: A.me.name }).then(function (r) {
       if (r && r.ok) {
         A.mine = r;
-        save(LS_ME, { name: A.me.name });
+        save(LS_ME, { name: A.me.name, token: A.me.token || '' });
       } else if (r && !r.ok && /명단에 없/.test(String(r.error))) {
         A.mine = null;
       }
@@ -248,8 +248,7 @@
     var me = A.me;
     if (!me) { A.view = 'pick'; return renderPick(body, t); }
     var m = memberOf(me.name);
-    if (!A.pinMode) A.pinMode = (m && m.hasPin) ? 'verify' : 'set';
-    var mode = A.pinMode === 'verify' ? 'verify' : 'set';
+    var mode = A.pinMode || ((m && m.hasPin) ? 'verify' : 'set');
 
     var hero = el('section', 'at-hero at-pin');
     hero.appendChild(el('h2', null, mode === 'set' ? '처음 접속하셨네요!' : '본인 확인'));
@@ -264,7 +263,7 @@
     inp.setAttribute('inputmode', 'numeric');
     inp.setAttribute('maxlength', '4');
     inp.autocomplete = 'off';
-    inp.placeholder = '1234';
+    inp.placeholder = '••••';
     hero.appendChild(inp);
 
     var msg = el('p', 'at-pin-msg');
