@@ -48,44 +48,28 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
   }
 
-  /* ── JSONP ───────────────────────────── */
+  /* ── API (JSONP 보조) ─────────────────── */
   var seq = 0;
   function b64url(str) {
     var b = btoa(unescape(encodeURIComponent(str)));
     return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   function api(action, payload, waitMs) {
-    return new Promise(function (resolve, reject) {
-      var cb = 'td5cb' + (++seq) + '_' + Date.now();
-      var s = document.createElement('script');
-      var done = false;
-      var timer = setTimeout(function () {
-        if (done) return;
-        done = true;
-        cleanup();
-        reject(new Error('서버 응답이 없습니다. 잠시 뒤 다시 시도해 주세요.'));
-      }, waitMs || 25000);
-      function cleanup() {
-        clearTimeout(timer);
-        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
-        if (s.parentNode) s.parentNode.removeChild(s);
-      }
-      window[cb] = function (data) {
-        if (done) return;
-        done = true;
-        cleanup();
-        resolve(data);
-      };
-      var q = 'action=' + encodeURIComponent(action);
-      if (payload) q += '&p=' + b64url(JSON.stringify(payload));
-      s.src = API + '?' + q + '&cb=' + cb + '&_=' + Date.now();
-      s.onerror = function () {
-        if (done) return;
-        done = true;
-        cleanup();
-        reject(new Error('서버에 연결하지 못했습니다.'));
-      };
-      document.head.appendChild(s);
+    var q = 'action=' + encodeURIComponent(action);
+    if (payload) q += '&p=' + b64url(JSON.stringify(payload));
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, waitMs || 25000);
+    return fetch(API + '?' + q + '&_=' + Date.now(), {
+      cache: 'no-store', signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (!r.ok) throw new Error('서버 응답 ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      clearTimeout(timer);
+      return d;
+    }, function (e) {
+      clearTimeout(timer);
+      throw new Error(e && e.name === 'AbortError' ? '서버 응답이 느립니다. 잠시 뒤 다시 시도해 주세요.' : '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');
     });
   }
 
@@ -426,29 +410,39 @@
           mime: f.type || 'application/octet-stream', data: b64
         };
         return fetch(API, {
-          method: 'POST', mode: 'no-cors',
+          method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
+        }).then(function (r) {
+          return r.json();
+        }).then(function (res) {
+          if (res && res.ok) {
+            showUploaded(stateEl, res);
+            return res;
+          }
+          throw new Error((res && res.error) || '업로드에 실패했습니다');
+        }, function () {
+          return pollUpload(key, 0, stateEl);   // 응답을 잃으면 상태를 다시 확인
         });
       });
-    }).then(function () { return pollUpload(key, 0, stateEl); })
-      .catch(function (e) {
-        stateEl.textContent = '';
-        toast(e.message || '업로드에 실패했습니다');
-      });
+    }).catch(function (e) {
+      stateEl.textContent = '';
+      toast(e.message || '업로드에 실패했습니다');
+    });
+  }
+
+  function showUploaded(stateEl, res) {
+    stateEl.innerHTML = '';
+    stateEl.appendChild(el('div', 'at-ok', '✓ 드라이브에 저장되었습니다'));
+    var a = el('a', 'at-link', '파일 열기');
+    a.href = res.url; a.target = '_blank'; a.rel = 'noopener';
+    stateEl.appendChild(a);
+    toast('필사노트를 저장했습니다');
   }
 
   function pollUpload(key, n, stateEl) {
     return api('uploadStatus', { key: key }).then(function (r) {
-      if (r && r.ok) {
-        stateEl.innerHTML = '';
-        stateEl.appendChild(el('div', 'at-ok', '✓ 드라이브에 저장되었습니다'));
-        var a = el('a', 'at-link', '파일 열기');
-        a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
-        stateEl.appendChild(a);
-        toast('필사노트를 저장했습니다');
-        return r;
-      }
+      if (r && r.ok) { showUploaded(stateEl, r); return r; }
       if (r && r.error) throw new Error(r.error);
       if (n > 24) throw new Error('저장이 지연되고 있습니다. 잠시 뒤 필사노트 기록을 확인해 주세요.');
       return new Promise(function (res) { setTimeout(res, 2500); }).then(function () { return pollUpload(key, n + 1, stateEl); });
