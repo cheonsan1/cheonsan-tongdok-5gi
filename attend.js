@@ -542,7 +542,6 @@
     pane.id = 'atAdminPane';
     body.appendChild(pane);
     pane.appendChild(el('p', 'at-hint', '불러오는 중…'));
-    loadAdminPane(pane);
   }
 
   function renderLogin(body) {
