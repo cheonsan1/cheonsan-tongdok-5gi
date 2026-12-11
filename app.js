@@ -831,7 +831,10 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && readerOpen) closeReader();
+      if (e.key !== 'Escape') return;
+      if ($('settingsWrap').classList.contains('open')) { closeSheet('settingsWrap'); return; }
+      if ($('progressWrap').classList.contains('open')) { closeSheet('progressWrap'); return; }
+      if (readerOpen) closeReader();
     });
   }
 

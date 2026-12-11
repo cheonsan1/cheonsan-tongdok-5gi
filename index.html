@@ -115,7 +115,7 @@
   <div class="sheet-backdrop" data-close="settings"></div>
   <div class="sheet" role="dialog" aria-label="설정">
     <div class="sheet-grip"></div>
-    <h3>설정</h3>
+    <div class="sheet-head"><h3>설정</h3><button class="icon-btn" data-close="settings" aria-label="닫기">✕</button></div>
 
     <label class="field">
       <span>개강 시작일 (1일차)</span>
@@ -167,7 +167,7 @@
   <div class="sheet-backdrop" data-close="progress"></div>
   <div class="sheet" role="dialog" aria-label="전체 진도">
     <div class="sheet-grip"></div>
-    <h3>전체 진도</h3>
+    <div class="sheet-head"><h3>전체 진도</h3><button class="icon-btn" data-close="progress" aria-label="닫기">✕</button></div>
     <div class="prog-top"><b id="pgPct">0%</b><span id="pgCount">0 / 150일</span></div>
     <div class="bar big"><i id="pgBar" style="width:0%"></i></div>
     <div class="prog-grid" id="progGrid"></div>
