@@ -719,7 +719,11 @@
 
   function applyStartDate(v) {
     var d = parseISO(v);
-    if (!d) { toast('날짜 형식이 올바르지 않습니다.'); return; }
+    if (!d) {
+      toast('날짜 형식이 올바르지 않습니다.');
+      $('inpStart').value = S.startDate;
+      return;
+    }
     S.startDate = v; saveSettings();
     buildDates(S.startDate);
     if (S.startDate && d.getDay() !== 1) {
@@ -834,6 +838,14 @@
   /* ─────────────────────────── 시작 ─────────────────────────── */
   function boot() {
     loadSettings();
+    // 링크로 기수 시작일을 넘길 수 있다: ?start=2027-07-05&cohort=6기
+    try {
+      var q = new URLSearchParams(location.search);
+      var qs = q.get('start');
+      if (qs && parseISO(qs)) S.startDate = qs;
+      var qc = q.get('cohort');
+      if (qc) S.cohort = qc.slice(0, 8);
+    } catch (e) {}
     saveSettings();
     buildDates(S.startDate);
     fillVersionSelects();
