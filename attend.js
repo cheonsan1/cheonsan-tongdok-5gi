@@ -15,7 +15,7 @@
     roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
     me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
     view: 'home', admin: null, adminTab: 'today', team: '', adminRange: 'today',
-    pending: false, rosterLoaded: false
+    pending: false, rosterLoaded: false, rosterError: ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -145,7 +145,7 @@
     A.view = A.me ? 'home' : 'pick';
     render();
     var tasks = [];
-    tasks.push(refreshRoster().catch(function () { return null; }));
+    tasks.push(refreshRoster().catch(function (e) { A.rosterError = (e && e.message) || '명단을 불러오지 못했습니다'; return null; }));
     if (A.me) tasks.push(refreshMe().catch(function () { return null; }));
     Promise.all(tasks).then(function () {
       if (A.mine && A.mine.days) { /* done */ }
@@ -209,9 +209,11 @@
     function drawNames(q) {
       listBox.innerHTML = '';
       if (!A.roster.length) {
-        listBox.appendChild(el('p', 'at-empty', A.rosterLoaded
-          ? '아직 등록된 명단이 없습니다.\n관리자 화면의 「명단」에서 이름을 등록해 주세요.'
-          : '명단을 불러오는 중입니다…'));
+        listBox.appendChild(el('p', 'at-empty', A.rosterError
+          ? '명단을 불러오지 못했습니다.\n' + A.rosterError + '\n(잠시 뒤 다시 열어 보세요)'
+          : (A.rosterLoaded
+            ? '아직 등록된 명단이 없습니다.\n관리자 화면의 「명단」에서 이름을 등록해 주세요.'
+            : '명단을 불러오는 중입니다…')));
         return;
       }
       var items = A.roster.filter(function (m) {
