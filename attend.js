@@ -736,6 +736,7 @@
     var btnDel = el('button', 'at-soft-btn', '명단 전체 새로 시작 (기수 초기화)');
     pane.appendChild(btn);
     pane.appendChild(prev);
+    pane.appendChild(importButtons(ta, pane));
 
     ta.addEventListener('input', function () {
       var parsed = parseRoster(this.value);
@@ -803,6 +804,63 @@
     pane.appendChild(row2);
 
     pane.appendChild(el('p', 'at-hint', '현재 ' + A.roster.length + '명'));
+  }
+
+  /* ── 지난 기수(4기) 자료 읽어 오기 ───────── */
+  var SB = 'https://xgkskkwpmukfjlcbgylv.supabase.co/rest/v1';
+  var SBK = 'sb_publishable_KTG9l2yhPQOD9r89n3GmwA_CNH5QQNk';
+  function sbGet(table, query) {
+    return fetch(SB + '/' + table + (query || ''), {
+      headers: { apikey: SBK, Authorization: 'Bearer ' + SBK }
+    }).then(function (r) {
+      if (!r.ok) throw new Error('4기 자료를 읽지 못했습니다 (' + r.status + ')');
+      return r.json();
+    });
+  }
+
+  function importButtons(ta, pane) {
+    var box = el('div', 'at-two');
+    var b1 = el('button', 'at-soft-btn', '4기 명단 가져오기');
+    b1.onclick = function () {
+      b1.disabled = true; b1.textContent = '불러오는 중…';
+      sbGet('chunsan_members', '?select=name,group').then(function (list) {
+        var names = list.map(function (m) { return String(m.name || '').trim(); })
+          .filter(function (n) { return n && !/테스트|확인용/.test(n); });
+        ta.value = names.join('\n');
+        ta.dispatchEvent(new Event('input'));
+        b1.disabled = false; b1.textContent = names.length + '명 불러옴';
+      }).catch(function (e) {
+        b1.disabled = false; b1.textContent = '4기 명단 가져오기';
+        toast(e.message);
+      });
+    };
+    var b2 = el('button', 'at-soft-btn', '4기 누적 독수 가져오기');
+    var loaded = null;
+    b2.onclick = function () {
+      if (loaded) {
+        b2.disabled = true; b2.textContent = '적용 중…';
+        api('seedJuju', { token: A.admin, list: loaded }).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.error) || '적용하지 못했습니다');
+          toast('누적 독수 반영 · 새로 ' + r.added + '명, 갱신 ' + r.updated + '명');
+          loadAdminData();
+        }).catch(function (e) { b2.disabled = false; b2.textContent = '4기 누적 독수 가져오기'; toast(e.message); });
+        return;
+      }
+      b2.disabled = true; b2.textContent = '불러오는 중…';
+      sbGet('chunsan_juju', '?select=name,count,updated_at').then(function (list) {
+        loaded = list.map(function (j) {
+          return { name: String(j.name || '').trim(), count: Number(j.count) || 0,
+                   date: String(j.updated_at || '').slice(0, 10), cohort: '4기 이전' };
+        }).filter(function (j) { return j.name && j.count > 0; });
+        b2.disabled = false;
+        b2.textContent = loaded.length + '명 적용하기';
+      }).catch(function (e) {
+        b2.disabled = false; b2.textContent = '4기 누적 독수 가져오기';
+        toast(e.message);
+      });
+    };
+    box.appendChild(b1); box.appendChild(b2);
+    return box;
   }
 
   function parseRoster(text) {

@@ -143,10 +143,12 @@ function ping_() {
   var c = confMap_();
   var members = 0;
   try { members = rosterRows_().length; } catch (e) { members = -1; }
+  var upd = c['마지막갱신'];
+  if (upd instanceof Date) upd = Utilities.formatDate(upd, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   return {
     ok: true, cohort: cohort_(), start: iso_(startDate_()), total: totalDays_(),
     members: members, today: todayISO_(), todayDay: dayOf_(todayISO_()),
-    updated: c['마지막갱신'] ? String(c['마지막갱신']) : '',
+    updated: upd ? String(upd) : '',
     sheetUrl: 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit',
     version: 'v1'
   };
@@ -395,7 +397,20 @@ function register_(p) {
   if (toAppend.length) {
     var r0 = Math.max(2, s.getLastRow() + 1);
     s.getRange(r0, 1, toAppend.length, 2).setValues(toAppend);
-    for (var i = 0; i < toAppend.length; i++) writeRowFormulas_(s, r0 + i);
+    var total = totalDays_();
+    var lastCol = colName_(DAY_COL_START + total - 1);
+    var forms = [];
+    for (var i = 0; i < toAppend.length; i++) {
+      var r = r0 + i;
+      forms.push([
+        '=IFERROR(VLOOKUP($A' + r + ',' + SH.juju + '!$A:$B,2,FALSE),0)',
+        '=COUNTIF(G' + r + ':' + lastCol + r + ',"완독")',
+        '=IF($D' + r + '=0,0,$D' + r + '/' + total + ')'
+      ]);
+    }
+    s.getRange(r0, 3, toAppend.length, 3).setFormulas(forms);
+    s.getRange(r0, 5, toAppend.length, 1).setNumberFormat('0.0%');
+    s.getRange(r0, 1, toAppend.length, FIX_COLS).setHorizontalAlignment('center').setFontSize(9);
   }
   setConf_('마지막갱신', now_());
   return { ok: true, added: added, updated: updated, skipped: skipped, total: rosterRows_().length };
