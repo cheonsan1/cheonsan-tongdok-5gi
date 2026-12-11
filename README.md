@@ -41,8 +41,13 @@ gh release upload audio-v1 audio_out/*.mp3
 - 파일 이름: `GAE_<권코드>_<장3자리>_<f|m>.mp3` (예: `GAE_GEN_001_f.mp3`)
 - 음성: 여성 `ko-KR-SunHiNeural`, 남성 `ko-KR-InJoonNeural`
 - 전체 150일: `--all --workers 6 --skip-existing`
-- GitHub Actions(`.github/workflows/generate-audio.yml`)에서 일차 범위를 넣어 실행하면
-  Release(`audio-v1`) 업로드와 `audio/manifest.json` 갱신까지 자동으로 됩니다.
+- 자동화 워크플로는 `docs/generate-audio.workflow.yml` 에 있습니다. GitHub App 권한상
+  `.github/workflows/`로 바로 올리지 못해 문서로 두었습니다 — GitHub 웹에서
+  `Add file → Create new file` 로 이름을 `.github/workflows/generate-audio.yml` 로 만들어
+  내용을 붙여 넣으면 Actions 탭에서 일차 범위를 넣어 실행할 수 있고, Release 업로드와
+  `audio/manifest.json` 갱신까지 자동으로 됩니다.
+
+현재 올라간 낭독: **1주차 창세기 1~49장** (여성·남성, 98개 MP3, 32 kbps 모노).
 
 ## 데이터
 
@@ -57,3 +62,7 @@ python3 tests/test_plan.py
 
 설정(⚙) → 개강 시작일을 새 기수 첫 날(월요일 권장)로, 기수 이름을 `6기`로 바꾸면 됩니다.
 `시작일 되돌리기`를 누르면 2027-01-04 · 5기로 돌아갑니다.
+
+링크로도 넘길 수 있습니다 — 6기 시작일이 2027-07-05라면
+`https://cheonsan1.github.io/cheonsan-tongdok-5gi/?start=2027-07-05&cohort=6기`
+를 성도님들께 보내면 그 날짜로 열립니다(그 기기의 설정에 저장됨).
