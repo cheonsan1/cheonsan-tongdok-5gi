@@ -845,6 +845,10 @@
       if (qs && parseISO(qs)) S.startDate = qs;
       var qc = q.get('cohort');
       if (qc) S.cohort = qc.slice(0, 8);
+      if (qs || qc) {
+        // 주소창에서 파라미터를 지워, 나중에 설정을 바꾼 값이 새로고침에 덮이지 않게 한다
+        try { history.replaceState({}, '', location.pathname + location.hash); } catch (e2) {}
+      }
     } catch (e) {}
     saveSettings();
     buildDates(S.startDate);
