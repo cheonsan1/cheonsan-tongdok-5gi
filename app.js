@@ -427,6 +427,7 @@
   function renderReader() {
     var list = $('chapterList');
     list.innerHTML = '';
+    clearVerseHighlight();
     var token = ++loadToken;
     var chs = chaptersOf(currentDay);
     var verKey = S.version;
@@ -469,8 +470,9 @@
 
   function renderVerses(body, verses) {
     body.innerHTML = '';
-    verses.forEach(function (v) {
+    verses.forEach(function (v, i) {
       var p = el('p', 'verse');
+      p.dataset.vidx = String(i);
       var n = el('span', 'vnum', String(v.v));
       var t = el('span', 'vtext', v.t);
       p.appendChild(n); p.appendChild(t);
@@ -478,13 +480,48 @@
     });
   }
 
+  /* ── 지금 읽는 절 표시 ─────────────────── */
+  var lastUserScroll = 0;
+  function verseNodes(code, chap) {
+    return document.querySelectorAll('.ch[data-code="' + code + '"][data-chap="' + chap + '"] .verse');
+  }
+  function clearVerseHighlight() {
+    var els = document.querySelectorAll('.verse.reading-now');
+    for (var i = 0; i < els.length; i++) els[i].classList.remove('reading-now');
+  }
+  function highlightVerse(code, chap, i) {
+    var els = verseNodes(code, chap);
+    if (!els.length || !els[i]) return;
+    if (els[i].classList.contains('reading-now')) return;
+    clearVerseHighlight();
+    els[i].classList.add('reading-now');
+    // 사용자가 방금 직접 스크롤했으면 4초 동안은 따라가지 않는다
+    if (readerOpen && Date.now() - lastUserScroll > 4000) {
+      try { els[i].scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      catch (e) { els[i].scrollIntoView(); }
+    }
+  }
+
   /* ─────────────────────────── 오디오 ─────────────────────────── */
   var AUDIO = (function () {
-    var audio = new Audio();
-    audio.preload = 'none';
+    // iOS 사파리는 new Audio()만으로는 재생이 막히는 경우가 있어, DOM에 붙인 <audio> 요소를 쓴다
+    var audio = document.getElementById('tdAudio');
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.id = 'tdAudio';
+      audio.className = 'sr-audio';
+      audio.setAttribute('playsinline', '');
+      audio.setAttribute('webkit-playsinline', '');
+      document.body.appendChild(audio);
+    }
+    audio.preload = 'auto';
+    audio.muted = false;
+    audio.volume = 1;
     var queue = [], idx = -1, mode = 'mp3', playing = false, loaded = false;
     var speech = window.speechSynthesis || null;
     var utter = null;
+    var speakList = null;              // 기기 음성: 1절씩 읽기 상태
+    var timing = null, timingKey = '', timingIdx = -1;   // MP3: 절별 예상 시간
 
     function manifestHas(code, chap) {
       if (!audioManifest) return false;
@@ -530,6 +567,9 @@
       try { audio.pause(); } catch (e) {}
       if (speech) { try { speech.cancel(); } catch (e) {} }
       utter = null;
+      speakList = null;
+      timingIdx = -1;
+      clearVerseHighlight();
       updateUI();
     }
     function setQueue(list) {
@@ -537,6 +577,7 @@
       stop();
       queue = list || [];
       idx = -1; loaded = false;
+      timing = null; timingKey = ''; timingIdx = -1;
       $('plSeekBar').style.width = '0%';
       $('plSeek').value = 0;
       updateUI();
@@ -547,6 +588,38 @@
       if (idx < 0) return dir > 0 ? 0 : queue.length - 1;
       return idx + dir;
     }
+    // MP3 한 장 안에서 지금 읽는 절을 찾기 위한 예상 시간표
+    // 제목 낭독(~2.5초) + 절마다 글자 수 + 절 사이 쉼(0.65초)의 비중을 재생 길이에 맞춰 편다
+    function verseWeight(t) { return Math.max(12, String(t || '').length) * 0.2 + 0.65; }
+    function buildTiming() {
+      if (!loaded || idx < 0 || !audio.duration) return;
+      var c = queue[idx];
+      if (!c) return;
+      var key = S.version + '|' + c.code + '|' + c.chap;
+      if (timing && timingKey === key) return;
+      var els = verseNodes(c.code, c.chap);
+      if (!els.length) return;
+      var ws = [], total = 2.5;
+      for (var i = 0; i < els.length; i++) ws.push(verseWeight(els[i].textContent));
+      ws.forEach(function (w) { total += w; });
+      var scale = audio.duration / total, t = 2.5 * scale, marks = [];
+      ws.forEach(function (w) { var s = t; t += w * scale; marks.push({ s: s, e: t }); });
+      timing = { code: c.code, chap: c.chap, marks: marks };
+      timingKey = key;
+      timingIdx = -1;
+    }
+    function trackVerse(t) {
+      if (!timing || !readerOpen) return;
+      var marks = timing.marks;
+      if (!marks.length) return;
+      var i = -1;
+      for (var k = 0; k < marks.length; k++) { if (t < marks[k].e) { i = k; break; } }
+      if (i < 0) i = marks.length - 1;
+      if (i === timingIdx) return;
+      timingIdx = i;
+      highlightVerse(timing.code, timing.chap, i);
+    }
+
     function playAt(i) {
       if (i < 0 || i >= queue.length) { stop(); return; }
       stop();
@@ -555,40 +628,72 @@
       if (manifestHas(c.code, c.chap)) {
         mode = 'mp3';
         loaded = false;
+        timing = null; timingKey = ''; timingIdx = -1;
         audio.src = mp3Url(c.code, c.chap);
+        try { audio.load(); } catch (e) {}
         audio.playbackRate = S.speed;
         playing = true;
         updateUI();
         var p = audio.play();
-        if (p && p.catch) p.catch(function () { fallbackSpeech(i, '음원 재생 실패'); });
+        if (p && p.then) {
+          p.then(function () {
+            // iOS는 play() 직후 배속·음량이 초기화되는 경우가 있다
+            audio.muted = false;
+            audio.volume = 1;
+            audio.playbackRate = S.speed;
+          }).catch(function (err) { onPlayBlocked(i, err); });
+        }
       } else {
         fallbackSpeech(i, '');
       }
     }
-    function fallbackSpeech(i, why) {
+    function onPlayBlocked(i, err) {
+      var name = (err && err.name) || '';
+      toast(name === 'NotAllowedError'
+        ? '소리가 막혀 있습니다. 아이폰은 옆면 무음 스위치를 확인하시고, 카카오톡 안이면 사파리·크롬으로 열어 주세요.'
+        : '음원을 재생하지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
+      fallbackSpeech(i, '음원 재생 실패');
+    }
+    function fallbackSpeech(qi, why) {
       mode = 'speech';
       playing = true;
       updateUI();
-      var c = queue[i];
+      var c = queue[qi];
       setSub(why ? why + ' → 기기 음성' : '기기 음성 대체');
       getChapter(S.version, c.code, c.chap).then(function (verses) {
         if (!speech) { toast('이 기기에서는 음성 재생을 지원하지 않습니다.'); stop(); return; }
+        if (!playing || idx !== qi) return;
         speech.cancel();
-        var text = verses.map(function (v) { return v.t; }).join(' ');
-        utter = new SpeechSynthesisUtterance(chLabel(c.code, c.chap) + '. ' + text);
-        utter.lang = 'ko-KR';
-        utter.rate = S.speed;
-        var voices = speech.getVoices() || [];
-        var ko = voices.filter(function (v) { return /^ko/i.test(v.lang); });
-        var pick = ko.filter(function (v) { return /female|yuna|sora|heami|google/i.test(v.name); })[0] || ko[0];
-        if (pick) utter.voice = pick;
-        utter.onend = function () { if (playing) advance(); };
-        utter.onerror = function () { if (playing) { stop(); toast('음성 재생이 중단되었습니다.'); } };
-        speech.speak(utter);
+        speakList = { verses: verses, i: 0, code: c.code, chap: c.chap, qi: qi };
+        speakNext();
       }).catch(function () {
         stop();
         toast('본문을 불러오지 못해 낭독을 시작할 수 없습니다.');
       });
+    }
+    // iOS 사파리는 긴 문장을 한 번에 읽히면 15초쯤 뒤 끊긴다. 절 하나씩 끊어 읽는다.
+    function speakNext() {
+      if (!playing || !speakList || !speech) return;
+      var L = speakList;
+      if (L.i >= L.verses.length) { speakList = null; advance(); return; }
+      var v = L.verses[L.i];
+      highlightVerse(L.code, L.chap, L.i);
+      var u = new SpeechSynthesisUtterance(v.t);
+      u.lang = 'ko-KR';
+      u.rate = S.speed;
+      var voices = speech.getVoices() || [];
+      var ko = voices.filter(function (x) { return /^ko/i.test(x.lang); });
+      var pick = ko.filter(function (x) { return /female|yuna|sora|heami|google/i.test(x.name); })[0] || ko[0];
+      if (pick) u.voice = pick;
+      u.onend = function () { if (!playing) return; L.i++; speakNext(); };
+      u.onerror = function () { if (playing) { stop(); toast('음성 재생이 중단되었습니다.'); } };
+      utter = u;
+      speech.speak(u);
+    }
+    // iOS: 첫 사용자 터치 안에서 빈 발화를 한 번 걸어 두어야 이후 자동 낭독이 소리 난다
+    function unlockSpeech() {
+      if (!speech || speakList) return;
+      try { speech.speak(new SpeechSynthesisUtterance(' ')); } catch (e) {}
     }
     function advance() {
       var n = nextIndex(1);
@@ -612,18 +717,29 @@
         if (audio.ended) { audio.currentTime = 0; }
         playing = true; updateUI();
         var p = audio.play();
-        if (p && p.catch) p.catch(function () { fallbackSpeech(idx, '음원 재생 실패'); });
+        if (p && p.then) {
+          p.then(function () {
+            audio.muted = false; audio.volume = 1;
+            audio.playbackRate = S.speed;
+          }).catch(function (err) { onPlayBlocked(idx, err); });
+        }
       } else if (mode === 'speech' && speech) {
         if (speech.paused) { speech.resume(); playing = true; updateUI(); }
         else playAt(idx);
       } else playAt(idx);
     }
-    audio.addEventListener('loadedmetadata', function () { loaded = true; updateUI(); });
+    audio.addEventListener('loadedmetadata', function () {
+      loaded = true;
+      audio.playbackRate = S.speed;
+      buildTiming();
+      updateUI();
+    });
     audio.addEventListener('timeupdate', function () {
       if (!audio.duration) return;
       var pct = audio.currentTime / audio.duration;
       $('plSeekBar').style.width = (pct * 100) + '%';
       if (!seeking) $('plSeek').value = Math.round(pct * 1000);
+      if (mode === 'mp3') trackVerse(audio.currentTime);
     });
     audio.addEventListener('ended', function () { if (playing) advance(); });
     audio.addEventListener('error', function () {
@@ -663,6 +779,12 @@
       toast(S.voice === 'f' ? '여성 목소리' : '남성 목소리');
     });
     if (speech && speech.addEventListener) speech.addEventListener('voiceschanged', function () {});
+    // 첫 터치에서 음성 잠금 해제(iOS)
+    if (speech) {
+      ['touchend', 'click'].forEach(function (ev) {
+        document.addEventListener(ev, unlockSpeech, { once: true, capture: true, passive: true });
+      });
+    }
     return { setQueue: setQueue, playAt: playAt, toggle: toggle, stop: stop, updateUI: updateUI, next: toNext, prev: toPrev };
   })();
 
@@ -782,6 +904,9 @@
       selected = t.idx; todayMode = t.mode;
       renderAll(); toast('오늘(' + iso(todayDate()) + ')로 이동');
     });
+    ['touchstart', 'touchmove', 'wheel', 'mousedown'].forEach(function (ev) {
+      $('readerScroll').addEventListener(ev, function () { lastUserScroll = Date.now(); }, { passive: true });
+    });
     $('rdClose').addEventListener('click', closeReader);
     $('rdMarkDone').addEventListener('click', function () {
       var d = PLAN.days[currentDay].day;
@@ -840,6 +965,53 @@
     });
   }
 
+  /* ─────────────────────── 홈 화면 설치 안내 ─────────────────────── */
+  function isStandalone() {
+    try { if (window.matchMedia('(display-mode: standalone)').matches) return true; } catch (e) {}
+    return window.navigator.standalone === true;
+  }
+  function setupInstall() {
+    var box = $('installBox'), btn = $('btnInstall'), hint = $('installHint');
+    if (!box || !btn || !hint) return;
+    var deferred = null;
+    var ua = navigator.userAgent || '';
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
+
+    function paint() {
+      if (isStandalone()) { box.classList.remove('show'); return; }
+      box.classList.add('show');
+      if (deferred) {
+        btn.hidden = false;
+        hint.innerHTML = '설치하면 주소 없이 홈 화면 아이콘으로 열립니다.';
+      } else if (ios) {
+        btn.hidden = true;
+        hint.innerHTML = '아이폰·아이패드는 사파리 아래 공유 <b>□↑</b> → <b>홈 화면에 추가</b> → <b>추가</b>를 누르면 됩니다. <a href="manual/#install">그림으로 보기</a>';
+      } else {
+        btn.hidden = true;
+        hint.innerHTML = '브라우저 오른쪽 위 <b>⋮</b> 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 골라 주세요. <a href="manual/#install">그림으로 보기</a>';
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferred = e;
+      paint();
+    });
+    window.addEventListener('appinstalled', function () {
+      deferred = null;
+      box.classList.remove('show');
+      toast('홈 화면에 앱을 설치했습니다');
+    });
+    btn.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      var p = deferred.userChoice;
+      deferred = null;
+      if (p && p.then) p.then(paint, paint); else paint();
+    });
+    paint();
+  }
+
   /* ─────────────────────────── 시작 ─────────────────────────── */
   function boot() {
     loadSettings();
@@ -859,6 +1031,7 @@
     buildDates(S.startDate);
     fillVersionSelects();
     bind();
+    setupInstall();
 
     fetch('data/plan.json').then(function (r) { return r.json(); }).then(function (plan) {
       PLAN = plan;

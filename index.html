@@ -7,11 +7,12 @@
 <title>천산 성경통독 5기</title>
 <meta name="description" content="천산 성경통독 5기 성경 읽기·낭독 앱. 25주 150일 통독표와 AI 성우 낭독.">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="성경통독">
-<link rel="stylesheet" href="app.css?v=8">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 
@@ -65,6 +66,10 @@
   </section>
 
   <footer class="fineprint">
+    <div class="manual-box">
+      <a class="btn manual" href="manual/"><span aria-hidden="true">📘</span> 사용 안내서 보기</a>
+    </div>
+    <p class="manual-note">처음이시면 안내서를 먼저 펴 보세요 · 스마트폰 홈 화면에 앱으로 설치하는 방법도 있습니다.</p>
     <div class="brandmark">
       <img class="bm-ko" src="assets/logo-cheonsan-ko.png" alt="대한예수교장로회 천산중앙교회">
       <span class="bm-sep" aria-hidden="true"></span>
@@ -138,6 +143,11 @@
     <div class="sheet-grip"></div>
     <div class="sheet-head"><h3>설정</h3><button class="icon-btn" data-close="settings" aria-label="닫기">✕</button></div>
 
+    <div class="install-box" id="installBox">
+      <button class="btn primary" id="btnInstall" hidden>📲 홈 화면에 앱 설치</button>
+      <p class="hint" id="installHint"></p>
+    </div>
+
     <label class="field">
       <span>개강 시작일 (1일차)</span>
       <input type="date" id="inpStart">
@@ -176,6 +186,7 @@
     </div>
 
     <div class="sheet-actions">
+      <a class="btn manual" href="manual/"><span aria-hidden="true">📘</span> 사용 안내서 보기</a>
       <button class="btn ghost" id="btnResetStart">시작일 되돌리기 (2027-01-04)</button>
       <button class="btn ghost" id="btnClearCache">저장된 본문 비우기</button>
     </div>
@@ -198,7 +209,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=5"></script>
-<script src="attend.js?v=7"></script>
+<script src="app.js?v=7"></script>
+<script src="attend.js?v=8"></script>
 </body>
 </html>

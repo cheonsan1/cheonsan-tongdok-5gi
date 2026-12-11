@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f4d3a">
+<title>천산 성경통독 5기 앱 사용 안내서</title>
+<meta name="description" content="천산중앙교회 성경통독 5기 성도님을 위한 앱 사용 안내서 — 홈 화면 설치, 본문 읽기, AI 성우 듣기, 출석·완독 체크.">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
+<style>
+  :root{
+    --paper:#f4efe3; --card:#fffdf8; --ink:#241f18; --ink2:#544c3d; --ink3:#8b8271;
+    --line:#e6ddca; --green:#1f4d3a; --green2:#2f7055; --gold:#b8862b; --gold-bg:#fbf3df;
+    --soft:#f6f1e6; --radius:20px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    line-height:1.62; word-break:keep-all;
+  }
+  a{color:var(--green2)}
+  img{max-width:100%;height:auto}
+
+  /* ── 화면 전용 머리말 ─────────────────── */
+  .web-bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:10px 16px;background:rgba(244,239,227,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .web-bar .wb-brand{display:flex;align-items:center;gap:10px;min-width:0}
+  .web-bar img{height:26px;width:auto;display:block}
+  .web-bar b{font-size:15px;letter-spacing:-.3px;white-space:nowrap}
+  .web-bar .wb-open{flex:none;text-decoration:none;background:var(--green);color:#fff;font-weight:700;font-size:14px;
+    padding:9px 14px;border-radius:11px}
+  .toc{max-width:840px;margin:18px auto 0;padding:0 16px;display:grid;gap:8px}
+  .toc a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);
+    background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 14px;font-size:15px;font-weight:600}
+  .toc a span{flex:none;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;
+    display:grid;place-items:center;font-size:12.5px;font-weight:800}
+  .toc a em{margin-left:auto;color:var(--ink3);font-style:normal;font-size:12.5px}
+
+  /* ── 쪽(페이지) ───────────────────────── */
+  .page{
+    position:relative; max-width:840px; margin:18px auto; padding:34px 28px 30px;
+    background:var(--card); border-radius:var(--radius); box-shadow:0 10px 30px rgba(80,60,25,.10);
+    font-size:19px; line-height:1.62;
+  }
+  .page + .page{margin-top:18px}
+  .p-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:20px}
+  .step-no{flex:none;width:46px;height:46px;border-radius:50%;background:var(--green);color:#fff;
+    display:grid;place-items:center;font-size:23px;font-weight:800;letter-spacing:0}
+  .p-head h2{margin:2px 0 0;font-size:1.42em;line-height:1.3;letter-spacing:-.5px}
+  .p-head .lead{margin:6px 0 0;color:var(--ink2);font-size:.92em;line-height:1.55}
+  .p-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:26px;
+    padding-top:12px;border-top:1px solid var(--line);color:var(--ink3);font-size:.68em}
+  .p-foot b{font-weight:700;color:var(--ink2)}
+
+  /* ── 표지 ─────────────────────────────── */
+  .cover{padding-top:30px}
+  .cover-top{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:24px}
+  .cover-top img{width:min(300px,72%)}
+  .cover-kicker{margin:0;color:var(--gold);font-weight:800;font-size:.76em;letter-spacing:.16em}
+  .cover-grid{display:grid;grid-template-columns:1.12fr .88fr;gap:26px;align-items:start}
+  .cover h1{margin:0;font-size:2.5em;line-height:1.22;letter-spacing:-1.4px}
+  .cover h1 em{font-style:normal;color:var(--green)}
+  .cover-sub{margin:12px 0 0;color:var(--ink2);font-size:1.02em;line-height:1.55}
+  .addr-card{margin-top:20px;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:14px 16px;
+    display:flex;gap:14px;align-items:center}
+  .addr-card img{flex:none;width:104px;height:104px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+  .addr-card .ac-body{min-width:0}
+  .addr-card b{display:block;font-size:.74em;color:var(--ink3);letter-spacing:.04em;font-weight:700}
+  .addr-card code{display:block;margin:3px 0 5px;font-family:"SFMono-Regular",Consolas,monospace;
+    font-size:.76em;color:var(--green);word-break:break-all;line-height:1.45}
+  .addr-card p{margin:0;font-size:.72em;color:var(--ink2);line-height:1.5}
+  .cover-shot{margin:0;text-align:center}
+  .cover-shot img{width:100%;max-width:280px;border-radius:22px;border:1px solid var(--line);
+    box-shadow:0 14px 30px rgba(40,30,10,.16);display:block;margin:0 auto}
+  .cover-shot figcaption{margin-top:8px;font-size:.68em;color:var(--ink3)}
+  .cover-list{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:8px}
+  .cover-list li{display:flex;gap:10px;align-items:flex-start;font-size:.86em;line-height:1.5}
+  .cover-list span{flex:none;width:22px;height:22px;border-radius:50%;background:var(--gold-bg);color:var(--gold);
+    border:1px solid #ecd9a8;display:grid;place-items:center;font-size:.68em;font-weight:800}
+
+  /* ── 걸음 목록 ────────────────────────── */
+  .steps{list-style:none;margin:0;padding:0;display:grid;gap:12px;counter-reset:st}
+  .steps > li{position:relative;padding-left:42px;font-size:.95em;line-height:1.6;counter-increment:st}
+  .steps > li::before{content:counter(st);position:absolute;left:0;top:.12em;width:28px;height:28px;border-radius:50%;
+    background:var(--green);color:#fff;font-size:.78em;font-weight:800;display:grid;place-items:center}
+  .steps > li b{color:var(--green)}
+  .steps.tight{gap:9px}
+  .steps.tight > li{font-size:.9em}
+
+  /* ── 안내 상자 ────────────────────────── */
+  .callout{margin:16px 0 0;padding:13px 15px 13px 16px;border-radius:14px;background:var(--gold-bg);
+    border:1px solid #eddfba;border-left:5px solid var(--gold);font-size:.86em;line-height:1.58}
+  .callout b{color:#8a6418}
+  .callout.soft{background:var(--soft);border-color:var(--line);border-left-color:var(--green2)}
+  .callout.soft b{color:var(--green)}
+  .callout p{margin:0}
+  .callout p + p{margin-top:6px}
+
+  /* ── 그림 ─────────────────────────────── */
+  .figs{display:grid;gap:14px;margin:18px 0 0}
+  .figs.two{grid-template-columns:1fr 1fr}
+  .figs.three{grid-template-columns:repeat(3,1fr)}
+  .figs figure{margin:0}
+  .figs img{display:block;width:100%;border-radius:16px;border:1px solid var(--line);
+    box-shadow:0 8px 20px rgba(60,45,15,.12);background:#fff}
+  .figs figcaption{margin-top:7px;text-align:center;font-size:.7em;color:var(--ink2);line-height:1.45}
+  .fig-label{display:block;margin-top:2px;color:var(--ink3);font-size:.9em}
+
+  /* ── 설치 두 갈래 ─────────────────────── */
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+  .os-card{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px}
+  .os-card h3{margin:0 0 4px;font-size:1.02em;display:flex;align-items:center;gap:8px}
+  .os-card .os-badge{flex:none;width:26px;height:26px;border-radius:8px;background:#fff;border:1px solid var(--line);
+    display:grid;place-items:center;font-size:.72em;font-weight:800;color:var(--green)}
+  .os-card .os-note{margin:0 0 10px;font-size:.74em;color:var(--ink3)}
+  .os-card .steps > li{padding-left:36px;font-size:.86em;line-height:1.55}
+  .os-card .steps > li::before{width:24px;height:24px;font-size:.72em}
+  .os-card .steps{gap:10px}
+
+  /* 아이콘 그림 */
+  .glyph{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;
+    border:1.5px solid var(--ink2);vertical-align:-4px;background:#fff;margin:0 2px}
+  .glyph svg{display:block;width:14px;height:14px}
+  .glyph.dots{border-style:solid}
+  .glyph.dots svg circle{fill:var(--ink2)}
+
+  /* ── 묻고 답하기 ──────────────────────── */
+  .faq{margin:0;display:grid;gap:10px}
+  .faq dt{font-weight:800;font-size:.94em;color:var(--green);display:flex;gap:8px;align-items:baseline}
+  .faq dt::before{content:"Q";flex:none;width:20px;height:20px;border-radius:6px;background:var(--green);color:#fff;
+    font-size:.66em;display:grid;place-items:center;font-weight:800}
+  .faq dd{margin:3px 0 0 28px;font-size:.9em;color:var(--ink2);line-height:1.58}
+  .faq dd b{color:var(--ink)}
+
+  .help-box{margin-top:18px;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+  .help-box h3{margin:0 0 8px;font-size:.98em}
+  .help-box p{margin:0;font-size:.86em;color:var(--ink2)}
+  .help-box .addr{font-family:"SFMono-Regular",Consolas,monospace;font-size:.82em;color:var(--green);word-break:break-all}
+  .closing{margin:20px 0 0;text-align:center;color:var(--ink2);font-size:.86em;line-height:1.7}
+  .closing b{color:var(--green)}
+
+  /* ── 웹 바닥글 ────────────────────────── */
+  .web-foot{max-width:840px;margin:8px auto 40px;padding:0 16px;text-align:center;color:var(--ink3);font-size:13px;line-height:1.7}
+  .web-foot a{color:var(--green2)}
+
+  /* ── 좁은 화면 ────────────────────────── */
+  @media (max-width:720px){
+    .page{padding:26px 18px 22px;border-radius:16px;font-size:17.5px;margin:12px 10px}
+    .cover-grid{grid-template-columns:1fr;gap:18px}
+    .cover h1{font-size:2.05em}
+    .cover-shot img{max-width:240px}
+    .two-col{grid-template-columns:1fr}
+    .figs.three{grid-template-columns:1fr 1fr}
+    .figs.three figure:last-child{grid-column:1 / -1}
+    .figs.three figure:last-child img{max-width:62%;margin:0 auto}
+    .toc{margin-top:12px}
+  }
+  @media (max-width:430px){
+    .figs.two{grid-template-columns:1fr}
+    .figs.two img{max-width:78%;margin:0 auto}
+    .figs.three{grid-template-columns:1fr}
+    .figs.three figure:last-child img{max-width:78%}
+  }
+
+  /* ── 인쇄(PDF) ────────────────────────── */
+  @page{size:A4;margin:0}
+  @media print{
+    html,body{background:#fff}
+    .web-bar,.toc,.web-foot{display:none !important}
+    .page{
+      width:210mm; height:297mm; max-width:none; margin:0; padding:14mm 15mm 10mm;
+      border-radius:0; box-shadow:none; background:var(--card);
+      font-size:10.4pt; line-height:1.6; break-after:page; page-break-after:always; overflow:hidden;
+    }
+    .page:last-of-type{break-after:auto;page-break-after:auto}
+    .page + .page{margin-top:0}
+    .p-head{margin-bottom:5mm}
+    .step-no{width:9.5mm;height:9.5mm;font-size:13pt}
+    .p-head h2{font-size:1.38em}
+    .p-foot{margin-top:5mm;padding-top:3mm}
+    .cover{padding-top:12mm}
+    .cover h1{font-size:2.35em}
+    .cover-shot img{max-width:none;width:62mm;border-radius:5mm}
+    .addr-card img{width:29mm;height:29mm}
+    .figs{gap:4mm;margin-top:4.5mm}
+    .figs img{border-radius:4mm;box-shadow:none}
+    .figs figcaption{font-size:.66em;margin-top:2mm}
+    .callout{margin-top:4mm;padding:3mm 4mm}
+    .steps{gap:2.6mm}
+    .two-col{gap:5mm;margin-top:4mm}
+    .os-card{padding:4mm}
+    .faq{gap:2.4mm}
+    .help-box{padding:4mm 5mm}
+    a{text-decoration:none;color:inherit}
+  }
+</style>
+</head>
+<body>
+
+<header class="web-bar">
+  <div class="wb-brand">
+    <img src="../assets/symbol-cheonsan.png" alt="">
+    <b>천산 성경통독 5기 · 사용 안내서</b>
+  </div>
+  <a class="wb-open" href="../">앱 열기</a>
+</header>
+
+<nav class="toc" aria-label="안내서 차례">
+  <a href="#install"><span>1</span> 홈 화면에 앱처럼 설치하기 <em>2쪽</em></a>
+  <a href="#read"><span>2</span> 오늘의 말씀 읽기 · 역본과 글자 크기 <em>3쪽</em></a>
+  <a href="#listen"><span>3</span> AI 성우 목소리로 말씀 듣기 <em>4쪽</em></a>
+  <a href="#attend"><span>4</span> 출석 완독 체크 · 필사노트 올리기 <em>5쪽</em></a>
+  <a href="#faq"><span>?</span> 자주 묻는 질문 · 도움 <em>6쪽</em></a>
+</nav>
+
+<main>
+
+<!-- ══════════ 1쪽 표지 ══════════ -->
+<section class="page cover" id="cover">
+  <div class="cover-top">
+    <img src="../assets/logo-cheonsan-ko.png" alt="대한예수교장로회 천산중앙교회">
+    <p class="cover-kicker">CHEONSAN JUNGANG CHURCH</p>
+  </div>
+
+  <div class="cover-grid">
+    <div>
+      <h1>천산 성경통독<br><em>5기</em> 앱 사용 안내서</h1>
+      <p class="cover-sub">스마트폰으로 말씀을 읽고, 듣고,<br>출석까지 한 곳에서.</p>
+
+      <div class="addr-card">
+        <img src="img/qr-app.png" alt="성경통독 앱 주소 QR 코드">
+        <div class="ac-body">
+          <b>휴대폰 카메라로 QR을 비춰 보세요</b>
+          <code>https://cheonsan1.github.io/<br>cheonsan-tongdok-5gi/</code>
+          <p>주소를 눌러도 열립니다. 한 번 열어 두시면 다음부터는 홈 화면 아이콘으로 바로 열 수 있습니다.</p>
+        </div>
+      </div>
+
+      <ul class="cover-list">
+        <li><span>1</span><b>홈 화면에 앱처럼 설치</b> — 주소를 외우지 않아도 됩니다.</li>
+        <li><span>2</span><b>오늘의 말씀 읽기</b> — 역본과 글자 크기를 내 눈에 맞게.</li>
+        <li><span>3</span><b>AI 성우로 듣기</b> — 읽기 어려운 날에도 귀로.</li>
+        <li><span>4</span><b>출석·완독 체크</b> — 오늘 읽은 것을 한 번에 기록.</li>
+      </ul>
+    </div>
+
+    <figure class="cover-shot">
+      <img src="img/app-home.png" alt="성경통독 앱 첫 화면 — 오늘의 말씀 카드와 전체 진도, 통독표">
+      <figcaption>앱을 열면 첫 화면에<br>오늘 읽을 말씀이 나옵니다.</figcaption>
+    </figure>
+  </div>
+
+  <div class="p-foot"><span><b>천산중앙교회</b> · 성경통독 5기</span><span>1 / 6</span></div>
+</section>
+
+<!-- ══════════ 2쪽 설치 ══════════ -->
+<section class="page" id="install">
+  <header class="p-head">
+    <span class="step-no">1</span>
+    <div>
+      <h2>스마트폰 홈 화면에 앱처럼 설치하기</h2>
+      <p class="lead">딱 한 번만 해 두시면, 다음부터는 홈 화면의 ‘성경통독’ 아이콘을 눌러 바로 여실 수 있습니다. 주소창이 사라져 글씨도 더 넓게 보입니다.</p>
+    </div>
+  </header>
+
+  <div class="two-col">
+    <div class="os-card">
+      <h3><span class="os-badge">아</span>아이폰 · 아이패드</h3>
+      <p class="os-note">사파리(Safari) 브라우저에서</p>
+      <ol class="steps tight">
+        <li>사파리를 열고 <b>주소를 입력</b>하거나 QR을 찍어 접속합니다.</li>
+        <li>화면 <b>아래 가운데의 공유 버튼</b>
+          <span class="glyph" aria-label="공유"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3"/><path d="M8 7l4-4 4 4"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg></span>을 누릅니다.</li>
+        <li>나온 목록을 <b>위로 올려</b> <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
+        <li>오른쪽 위 <b>‘추가’</b>를 누르면 끝입니다.</li>
+      </ol>
+    </div>
+
+    <div class="os-card">
+      <h3><span class="os-badge">안</span>안드로이드</h3>
+      <p class="os-note">크롬(Chrome) 브라우저에서</p>
+      <ol class="steps tight">
+        <li>크롬을 열고 <b>주소를 입력</b>하거나 QR을 찍어 접속합니다.</li>
+        <li>오른쪽 위 <b>점 세 개</b>
+          <span class="glyph dots" aria-label="메뉴"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></span>를 누릅니다.</li>
+        <li><b>‘앱 설치’</b> 또는 <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
+        <li><b>‘설치’</b>를 누르면 끝입니다.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="callout">
+    <p><b>카카오톡이나 밴드 안에서 열었다면</b> 설치 메뉴가 보이지 않습니다. 오른쪽 위 <b>⋮</b>(또는 공유)을 눌러 <b>‘사파리로 열기’ · ‘다른 브라우저로 열기’</b>를 고른 뒤 위 방법을 따라 주세요.</p>
+  </div>
+
+  <div class="callout soft">
+    <p><b>설치하면 좋은 점</b> — 홈 화면 아이콘 이름은 <b>‘성경통독’</b>입니다. 인터넷이 잠깐 끊겨도 보던 화면은 그대로 열립니다.</p>
+    <p>이미 설치하셨는데 다시 설치 화면이 보이면, 이미 앱으로 열고 계신 것이니 그냥 쓰시면 됩니다.</p>
+  </div>
+
+  <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>2 / 6</span></div>
+</section>
+
+<!-- ══════════ 3쪽 읽기 ══════════ -->
+<section class="page" id="read">
+  <header class="p-head">
+    <span class="step-no">2</span>
+    <div>
+      <h2>오늘의 말씀 읽기 · 역본과 글자 크기 바꾸기</h2>
+      <p class="lead">날마다 앱을 열면 그날 읽을 본문이 첫 화면에 나옵니다. 순서대로 따라오시면 어렵지 않습니다.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li>앱을 열면 맨 위 <b>‘오늘의 말씀’</b> 카드에 오늘 읽을 범위와 날짜가 보입니다. 예: <b>레위기 26~27장 · 민수기 1~3장</b></li>
+    <li><b>[본문 읽기]</b>를 누르면 본문이 펼쳐집니다. 손가락으로 위아래로 밀어 읽으시면 됩니다.</li>
+    <li>본문 위 <b>왼쪽 네모</b>를 눌러 역본을 고릅니다 — <b>개역개정 · 새번역 · 공동번역 개정판 · 개역한글 · ESV(영어)</b>.</li>
+    <li>본문 위 <b>오른쪽 ‘가’ 버튼 네 개</b>로 글자 크기를 바꿉니다. 오른쪽으로 갈수록 글씨가 커집니다.</li>
+    <li>오른쪽 위 <b>⚙ 설정</b>에서도 같은 것을 바꿀 수 있습니다. <b>‘바탕’</b>은 밝게 · 눈편한 · 어둡게 세 가지입니다.</li>
+  </ol>
+
+  <div class="figs two">
+    <figure>
+      <img src="img/app-reader.png" alt="본문 읽기 화면 — 역본 선택과 글자 크기 버튼, 창세기 1장 본문">
+      <figcaption><b>본문 읽기 화면</b><span class="fig-label">위쪽에서 역본과 글자 크기를 바꿉니다.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="img/app-settings.png" alt="설정 화면 — 역본, 글자 크기(작게·보통·크게·아주 크게), 바탕(밝게·눈편한·어둡게)">
+      <figcaption><b>설정(⚙) 화면</b><span class="fig-label">글자 크기와 바탕을 여기서도 바꿉니다.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="callout">
+    <p><b>눈이 편한 설정</b> — 오래 읽으실 때는 바탕을 <b>‘눈편한’</b>(누런 종이색)으로, 밤에는 <b>‘어둡게’</b>로 두시면 눈이 덜 피로합니다. 글자 크기는 <b>‘아주 크게’</b>까지 있습니다.</p>
+  </div>
+
+  <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>3 / 6</span></div>
+</section>
+
+<!-- ══════════ 4쪽 듣기 ══════════ -->
+<section class="page" id="listen">
+  <header class="p-head">
+    <span class="step-no">3</span>
+    <div>
+      <h2>AI 성우 목소리로 말씀 듣기</h2>
+      <p class="lead">눈이 피곤하거나 이동 중일 때, 성경을 소리로 들으실 수 있습니다. 사람 목소리처럼 자연스럽게 읽어 줍니다.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li>본문에서 장 제목 옆 <b>[▶ 듣기]</b>를 누르면 그 장부터 읽어 줍니다.</li>
+    <li>화면 <b>맨 아래 재생 막대</b>에서 <b>❚❚</b>(잠깐 멈춤)와 <b>▶</b>(다시 재생)를 누릅니다.</li>
+    <li><b>[1.0x]</b> 버튼을 누를 때마다 배속이 바뀝니다 — <b>1.2x → 0.8x → 1.5x</b>. 천천히 들으시려면 <b>0.8x</b>로 두세요.</li>
+    <li><b>[여성] · [남성]</b> 버튼으로 목소리를 바꿉니다. 한 번 바꾸면 다음에도 그 목소리로 들립니다.</li>
+    <li>한 장이 끝나면 <b>다음 장으로 저절로</b> 넘어갑니다. <b>⏮ ⏭</b>로 장을 옮길 수도 있습니다.</li>
+  </ol>
+
+  <div class="figs two">
+    <figure>
+      <img src="img/app-audio.png" alt="낭독 재생 화면 — 아래 재생 막대에 창세기 1장, AI 성우 여성, 1.2x 배속">
+      <figcaption><b>듣는 중인 화면</b><span class="fig-label">아래 막대에 장 이름과 목소리, 배속이 보입니다.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="img/app-settings.png" alt="설정 화면 — AI 성우 여성·남성 선택">
+      <figcaption><b>목소리 바꾸기</b><span class="fig-label">설정의 ‘AI 성우’에서도 바꿀 수 있습니다.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="callout">
+    <p><b>소리가 나지 않을 때</b> — 휴대폰 옆쪽 <b>음량 버튼</b>으로 소리를 올려 보시고, 무음 모드가 켜져 있지 않은지 확인해 주세요. 이어폰이 꽂혀 있으면 소리가 이어폰으로 나갑니다.</p>
+  </div>
+
+  <div class="callout soft">
+    <p><b>알아 두세요</b> — 아직 AI 성우 음원이 준비되지 않은 장은 <b>휴대폰에 들어 있는 음성</b>으로 읽습니다. 목소리가 조금 다를 수 있습니다. 운전 중에는 화면을 보지 마시고 소리만 들으세요.</p>
+  </div>
+
+  <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>4 / 6</span></div>
+</section>
+
+<!-- ══════════ 5쪽 출석 ══════════ -->
+<section class="page" id="attend">
+  <header class="p-head">
+    <span class="step-no">4</span>
+    <div>
+      <h2>출석 완독 체크 · 필사노트 올리기</h2>
+      <p class="lead">오늘 읽은 것을 남겨 두면 내 진도와 누적 독수를 한눈에 볼 수 있습니다. 이름은 처음 한 번만 고르시면 됩니다.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li>맨 위 <b>[출석]</b>을 누릅니다.</li>
+    <li><b>처음 한 번만</b> — 검색창에 <b>본인 이름</b>을 치고, 목록에서 내 이름을 고릅니다.</li>
+    <li>다음부터는 <b>[출석]</b>을 누르면 곧바로 <b>내 화면</b>이 열립니다.</li>
+    <li>오늘 분량을 다 읽으셨으면 <b>[오늘 완독 체크]</b>를 누릅니다. 잘못 눌렀을 때는 한 번 더 누르면 취소됩니다.</li>
+    <li>필사노트는 <b>[사진 · PDF 선택]</b>으로 올립니다. 찍어 둔 사진을 고르시면 됩니다.</li>
+    <li>위쪽에서 <b>완독일수 · 진도율 · 누적 독수</b>(예: 1독 완료)를 확인합니다.</li>
+  </ol>
+
+  <div class="figs two">
+    <figure>
+      <img src="img/app-attend-pick.png" alt="출석 화면 — 이름 검색창과 명단">
+      <figcaption><b>이름 고르기(처음 한 번)</b><span class="fig-label">내 이름을 검색해 누릅니다.</span></figcaption>
+    </figure>
+    <figure>
+      <img src="img/app-attend-home.png" alt="내 출석 화면 — 완독일수, 오늘 완독 체크, 필사노트 올리기, 내 완독 기록">
+      <figcaption><b>내 출석 화면</b><span class="fig-label">완독 체크와 필사노트 올리기가 한곳에 있습니다.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="callout">
+    <p><b>다른 분 이름으로 되어 있다면</b> — 출석 화면 맨 아래 <b>[이름 바꾸기]</b>를 눌러 내 이름을 다시 골라 주세요. 이름은 그 휴대폰에만 저장됩니다.</p>
+  </div>
+
+  <div class="callout soft">
+    <p><b>인터넷이 약할 때</b> — <b>“저장함에 담아 두었습니다”</b>라는 안내가 나오면, 연결이 돌아올 때 저절로 기록됩니다. 다시 누르지 않으셔도 됩니다.</p>
+    <p>올린 필사노트는 구글 드라이브 <b>「천산 성경통독 / 내 이름」</b> 폴더에 차곡차곡 쌓입니다.</p>
+  </div>
+
+  <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>5 / 6</span></div>
+</section>
+
+<!-- ══════════ 6쪽 자주 묻는 질문 ══════════ -->
+<section class="page" id="faq">
+  <header class="p-head">
+    <span class="step-no">?</span>
+    <div>
+      <h2>자주 묻는 질문 · 도움</h2>
+      <p class="lead">막히실 때 여기서 먼저 찾아보세요. 그래도 안 되면 교회 성경통독 담당자에게 말씀해 주세요.</p>
+    </div>
+  </header>
+
+  <dl class="faq">
+    <dt>주소를 잊어버렸어요.</dt>
+    <dd>이 안내서 1쪽의 <b>QR을 찍거나 주소를 다시 입력</b>하시면 됩니다. 홈 화면에 설치해 두셨다면 <b>‘성경통독’ 아이콘</b>을 누르세요.</dd>
+
+    <dt>안내서를 다시 보고 싶어요.</dt>
+    <dd>앱 맨 아래까지 내리면 <b>[📘 사용 안내서 보기]</b> 버튼이 있습니다. 오른쪽 위 <b>⚙ 설정</b> 안에도 같은 버튼이 있습니다.</dd>
+
+    <dt>글씨가 너무 작아요.</dt>
+    <dd><b>⚙ 설정 → 글자 크기</b>에서 <b>‘아주 크게’</b>를 골라 주세요. 본문 위 ‘가’ 버튼으로도 바꿀 수 있습니다.</dd>
+
+    <dt>소리가 나오지 않아요.</dt>
+    <dd>휴대폰 <b>음량 버튼</b>을 올리고, <b>무음 모드</b>를 풀어 주세요. 이어폰이 연결되어 있으면 이어폰으로 소리가 납니다.</dd>
+
+    <dt>출석이 기록되지 않아요.</dt>
+    <dd>인터넷 연결을 확인한 뒤 <b>[오늘 완독 체크]</b>를 한 번 더 눌러 주세요. 계속 안 되면 담당자에게 알려 주세요.</dd>
+
+    <dt>다른 사람 이름으로 나와요.</dt>
+    <dd>출석 화면 맨 아래 <b>[이름 바꾸기]</b>를 누르고 내 이름을 다시 고르시면 됩니다.</dd>
+
+    <dt>오늘 분량을 못 읽었어요.</dt>
+    <dd>괜찮습니다. <b>[← 이전 날]</b>로 지난 날을 열어 읽으시고, 그날 것을 체크하셔도 됩니다. 빠진 날은 주일에 몰아서 읽으셔도 좋습니다.</dd>
+  </dl>
+
+  <div class="help-box">
+    <h3>앱 주소</h3>
+    <p class="addr">https://cheonsan1.github.io/cheonsan-tongdok-5gi/</p>
+    <p style="margin-top:8px">이 안내서는 <b>앱 안에서</b>도 언제든 다시 보실 수 있습니다.</p>
+  </div>
+
+  <p class="closing">말씀을 날마다 가까이하는 한 해가 되기를 기도합니다.<br><b>천산중앙교회</b></p>
+
+  <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>6 / 6</span></div>
+</section>
+
+</main>
+
+<footer class="web-foot">
+  천산중앙교회 · 성경통독 5기 앱 사용 안내서 · <a href="../">앱 열기</a>
+</footer>
+
+</body>
+</html>
