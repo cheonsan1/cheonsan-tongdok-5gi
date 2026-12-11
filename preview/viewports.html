@@ -9,27 +9,35 @@
 </style></head>
 <body>
  <div class="dev" data-w="390"><div class="cap">iPhone 390 × 844</div>
-   <iframe src="../?preview=1" width="390" height="844"></iframe></div>
+   <iframe width="390" height="844"></iframe></div>
  <div class="dev" data-w="768"><div class="cap">태블릿 768 × 844</div>
-   <iframe src="../?preview=2" width="768" height="844"></iframe></div>
+   <iframe width="768" height="844"></iframe></div>
  <div class="dev" data-w="1280"><div class="cap">데스크톱 1280 × 844</div>
-   <iframe src="../?preview=3" width="1280" height="844"></iframe></div>
+   <iframe width="1280" height="844"></iframe></div>
 <script>
- /* 미리보기 옵션: ?only=390|768|1280 한 폭만, ?y=스크롤 위치, ?theme=dark|sepia */
+ /* 미리보기 옵션: ?only=390|768|1280 한 폭만 · ?bottom=1 아래(푸터)까지 · ?theme=dark|sepia */
  var q = new URLSearchParams(location.search);
- var only = q.get('only'), y = parseInt(q.get('y') || '0', 10), theme = q.get('theme') || '';
+ var only = q.get('only'), bottom = q.get('bottom') === '1', theme = q.get('theme') || '';
  if (only) {
    document.body.classList.add('only');
    var keep = document.querySelector('.dev[data-w="' + only + '"]');
    if (keep) keep.style.display = 'block';
  }
- Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (f) {
+ Array.prototype.forEach.call(document.querySelectorAll('.dev'), function (dev) {
+   var f = dev.querySelector('iframe');
+   if (!f || (only && dev.getAttribute('data-w') !== only)) return;
    f.addEventListener('load', function () {
      try {
-       if (theme) f.contentDocument.documentElement.setAttribute('data-theme', theme);
-       if (y) f.contentWindow.scrollTo(0, y);
+       var w = f.contentWindow, d = f.contentDocument;
+       if (theme) d.documentElement.setAttribute('data-theme', theme);
+       if (bottom) setTimeout(function () {
+         w.scrollTo(0, d.documentElement.scrollHeight);
+         w.dispatchEvent(new Event('resize'));
+       }, 700);
      } catch (e) {}
    });
+   /* 캐시된 옛 화면이 뜨지 않도록 매번 새 주소로 연다 */
+   f.src = '../?preview=' + dev.getAttribute('data-w') + '&t=' + Date.now();
  });
 </script>
 </body></html>
