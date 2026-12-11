@@ -1,5 +1,5 @@
 /* 천산 성경통독 — 서비스 워커 (앱 껍데기 오프라인 캐시) */
-var CACHE = 'td5-shell-v2';
+var CACHE = 'td5-shell-v3';
 var SHELL = [
   './', './index.html', './app.css', './app.js', './manifest.webmanifest',
   './data/plan.json', './audio/manifest.json',
@@ -26,25 +26,31 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;   // 본문 API·음원은 브라우저에 맡긴다
 
-  if (url.pathname.endsWith('/data/plan.json') || url.pathname.endsWith('/audio/manifest.json')) {
-    // 최신 목록이 중요하므로 네트워크 우선, 실패하면 캐시
-    e.respondWith(fetch(req).then(function (res) {
-      if (res && res.ok) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-      }
-      return res;
-    }).catch(function () { return caches.match(req); }));
+  var dest = req.destination || '';
+
+  // 그림·아이콘은 캐시 우선
+  if (dest === 'image') {
+    e.respondWith(caches.match(req).then(function (hit) {
+      return hit || fetch(req).then(function (res) {
+        cachePut(req, res); return res;
+      });
+    }));
     return;
   }
 
-  e.respondWith(caches.match(req).then(function (hit) {
-    return hit || fetch(req).then(function (res) {
-      if (res && res.ok && res.type === 'basic') {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-      }
-      return res;
-    }).catch(function () { return caches.match('./index.html'); }));
+  // 문서·스크립트·스타일·JSON 은 네트워크 우선(업데이트가 바로 반영), 실패하면 캐시
+  e.respondWith(fetch(req).then(function (res) {
+    cachePut(req, res);
+    return res;
+  }).catch(function () {
+    return caches.match(req).then(function (hit) {
+      return hit || caches.match('./index.html');
+    });
   }));
 });
+
+function cachePut(req, res) {
+  if (!res || !res.ok || res.type !== 'basic') return;
+  var copy = res.clone();
+  caches.open(CACHE).then(function (c) { c.put(req, copy); });
+}
