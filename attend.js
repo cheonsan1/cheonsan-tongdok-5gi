@@ -6,7 +6,7 @@
 
   var API = 'https://script.google.com/macros/s/AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw/exec';
 
-  var LS_ME = 'td5.me.v1';        // {name}
+  var LS_ME = 'td5.me.v1';        // {name, token} — token은 서버가 준 본인 확인 토큰
   var LS_ROSTER = 'td5.roster.v1'; // {ts, cohort, list}
   var LS_ADMIN = 'td5.admin.v1';   // {token, exp}
   var LS_QUEUE = 'td5.queue.v1';   // 미전송 체크
@@ -15,6 +15,7 @@
     roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
     me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
     view: 'home', admin: null, adminTab: 'today', adminRange: 'today',
+    pinMode: null, rosterTs: 0,
     pending: false, rosterLoaded: false, rosterError: ''
   };
 
@@ -54,6 +55,8 @@
     var b = btoa(unescape(encodeURIComponent(str)));
     return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  function serverErr(m) { var e = new Error(m); e.server = true; return e; }
+
   function api(action, payload, waitMs) {
     var q = 'action=' + encodeURIComponent(action);
     if (payload) q += '&p=' + b64url(JSON.stringify(payload));
@@ -116,6 +119,7 @@
       A.total = r.total || A.total;
       A.roster = r.list || [];
       A.rosterLoaded = true;
+      A.rosterTs = Date.now();
       save(LS_ROSTER, { ts: Date.now(), cohort: A.cohort, list: A.roster });
       return r;
     });
@@ -139,9 +143,11 @@
     $('attendPane').setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
     A.me = load(LS_ME, null);
+    if (A.me && !A.me.name) A.me = null;
     var cached = load(LS_ROSTER, null);
-    if (cached && cached.list) { A.roster = cached.list; A.cohort = cached.cohort || A.cohort; }
-    A.view = A.me ? 'home' : 'pick';
+    if (cached && cached.list) { A.roster = cached.list; A.cohort = cached.cohort || A.cohort; A.rosterTs = cached.ts || 0; }
+    A.view = A.me ? (A.me.token ? 'home' : 'pin') : 'pick';
+    A.pinMode = null;
     render();
     var tasks = [];
     tasks.push(refreshRoster().catch(function (e) { A.rosterError = (e && e.message) || '명단을 불러오지 못했습니다'; return null; }));
@@ -170,6 +176,7 @@
     setHead(sub);
 
     if (A.view === 'pick') return renderPick(body, t);
+    if (A.view === 'pin') return renderPin(body, t);
     if (A.view === 'admin') return renderAdmin(body, t);
     return renderHome(body, t);
   }
@@ -224,11 +231,119 @@
 
   function choose(m) {
     A.me = { name: m.n };
-    save(LS_ME, A.me);
-    A.view = 'home';
+    save(LS_ME, null);
     A.mine = null;
+    A.pinMode = m.hasPin ? 'verify' : 'set';
+    A.view = 'pin';
     render();
-    refreshMe().then(function () { render(); flushQueue(); }).catch(function () {});
+  }
+
+  /* ── 본인 확인(휴대폰 뒤 4자리) ─────────── */
+  function memberOf(name) {
+    for (var i = 0; i < A.roster.length; i++) if (A.roster[i].n === name) return A.roster[i];
+    return null;
+  }
+
+  function renderPin(body, t) {
+    var me = A.me;
+    if (!me) { A.view = 'pick'; return renderPick(body, t); }
+    var m = memberOf(me.name);
+    if (!A.pinMode) A.pinMode = (m && m.hasPin) ? 'verify' : 'set';
+    var mode = A.pinMode === 'verify' ? 'verify' : 'set';
+
+    var hero = el('section', 'at-hero at-pin');
+    hero.appendChild(el('h2', null, mode === 'set' ? '처음 접속하셨네요!' : '본인 확인'));
+    hero.appendChild(el('p', 'at-hero-sub', mode === 'set'
+      ? '본인 확인용 휴대폰 뒤 4자리를 입력해 주세요'
+      : '설정하신 휴대폰 뒤 4자리를 입력해 주세요'));
+    hero.appendChild(el('div', 'at-pin-who', me.name + ' 님'));
+
+    var inp = el('input', 'at-input at-pin-input');
+    inp.id = 'atPin';
+    inp.type = 'tel';
+    inp.setAttribute('inputmode', 'numeric');
+    inp.setAttribute('maxlength', '4');
+    inp.autocomplete = 'off';
+    inp.placeholder = '1234';
+    hero.appendChild(inp);
+
+    var msg = el('p', 'at-pin-msg');
+    hero.appendChild(msg);
+
+    var btn = el('button', 'at-main-btn', mode === 'set' ? '이 4자리로 정하기' : '확인');
+    btn.onclick = function () { submitPin(inp, btn, msg, mode); };
+    hero.appendChild(btn);
+
+    hero.appendChild(el('p', 'at-note', mode === 'set'
+      ? '휴대폰 번호 뒤 4자리를 넣으시면 됩니다. 다음부터는 이 4자리로 본인 확인을 합니다.'
+      : '다음부터는 이 4자리로 본인 확인을 합니다.'));
+    body.appendChild(hero);
+
+    var card = el('section', 'at-card');
+    card.appendChild(el('p', 'at-hint', '4자리를 잊으셨다면 교회 성경통독 담당자에게 「비번 초기화」를 부탁해 주세요. 초기화하면 다시 새 4자리를 정할 수 있습니다.'));
+    var back = el('button', 'at-link', '다른 이름 고르기');
+    back.onclick = function () { A.view = 'pick'; A.me = null; A.pinMode = null; save(LS_ME, null); render(); };
+    card.appendChild(back);
+    body.appendChild(card);
+
+    inp.addEventListener('input', function () {
+      this.value = String(this.value || '').replace(/[^0-9]/g, '').slice(0, 4);
+      msg.textContent = '';
+    });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.click(); });
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+  }
+
+  function submitPin(inp, btn, msg, mode) {
+    var name = A.me && A.me.name;
+    var pin = String(inp.value || '').replace(/[^0-9]/g, '').slice(0, 4);
+    if (!name) return;
+    if (!/^\d{4}$/.test(pin)) { msg.textContent = '숫자 4자리를 입력해 주세요.'; return; }
+    btn.disabled = true;
+    btn.textContent = '확인 중…';
+    api(mode === 'set' ? 'setPin' : 'verifyPin', { name: name, pin: pin }).then(function (r) {
+      if (r && r.ok) {
+        A.me = { name: r.name || name, token: r.token };
+        save(LS_ME, A.me);
+        A.pinMode = null;
+        A.mine = null;
+        A.view = 'home';
+        toast(mode === 'set' ? '본인 확인 번호를 정했습니다' : '본인 확인되었습니다');
+        render();
+        refreshMe().then(function () { render(); flushQueue(); }).catch(function () {});
+        return;
+      }
+      btn.disabled = false;
+      btn.textContent = mode === 'set' ? '이 4자리로 정하기' : '확인';
+      var err = (r && r.error) || '확인하지 못했습니다';
+      if (r && (r.already || r.needSet)) {
+        A.pinMode = r.needSet ? 'set' : 'verify';
+        render();
+        var box = $('atPin');
+        if (box) box.value = '';
+        toast(r.needSet ? '새 4자리를 정해 주세요' : '이미 정하신 4자리를 입력해 주세요');
+        return;
+      }
+      msg.textContent = err;
+      inp.value = '';
+      try { inp.focus(); } catch (e) {};
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = mode === 'set' ? '이 4자리로 정하기' : '확인';
+      msg.textContent = e.message || '연결하지 못했습니다';
+    });
+  }
+
+  /** 본인 확인 토큰이 더 이상 통하지 않을 때(관리자가 초기화 등) */
+  function pinLost(msg) {
+    var name = A.me && A.me.name;
+    save(LS_ME, null);
+    A.me = name ? { name: name } : null;
+    A.pinMode = null;
+    A.view = A.me ? 'pin' : 'pick';
+    render();
+    toast(msg || '본인 확인이 필요합니다');
+    refreshRoster().then(function () { render(); }).catch(function () {});
   }
 
   /* ── 내 출석 ─────────────────────────── */
@@ -303,9 +418,13 @@
     btn.disabled = true;
     btn.textContent = on ? '기록 중…' : '취소 중…';
     api(on ? 'check' : 'uncheck', {
-      name: A.me.name, day: t.day, date: iso(t.date)
+      name: A.me.name, day: t.day, date: iso(t.date), pinToken: A.me.token || ''
     }).then(function (r) {
-      if (!r || !r.ok) throw new Error((r && r.error) || '기록하지 못했습니다');
+      if (!r || !r.ok) {
+        var em = (r && r.error) || '기록하지 못했습니다';
+        if (/본인 확인/.test(em)) { pinLost('다시 본인 확인해 주세요'); return; }
+        throw serverErr(em);
+      }
       if (!A.mine) A.mine = { days: [], done: 0, total: A.total, juju: 0 };
       A.mine.days = A.mine.days || [];
       if (on) { if (A.mine.days.indexOf(t.day) < 0) A.mine.days.push(t.day); A.mine.days.sort(function (a, b) { return a - b; }); }
@@ -317,9 +436,10 @@
       else toast(on ? t.day + '일차 완독을 기록했습니다' : t.day + '일차 기록을 취소했습니다');
       render();
     }).catch(function (e) {
+      if (e && e.server) { btn.disabled = false; render(); toast(e.message); return; }
       btn.disabled = false;
       render();
-      queueAdd({ name: A.me.name, day: t.day, date: iso(t.date), on: on });
+      queueAdd({ name: A.me.name, day: t.day, date: iso(t.date), on: on, token: A.me.token || '' });
       toast('연결이 불안정해 저장함에 담아 두었습니다. 다시 시도합니다.');
     });
   }
@@ -387,7 +507,7 @@
       stateEl.textContent = '올리는 중… (창을 닫지 마세요)';
       return fileToBase64(f).then(function (b64) {
         var payload = {
-          action: 'upload', key: key, name: A.me.name,
+          action: 'upload', key: key, name: A.me.name, pinToken: A.me.token || '',
           day: t.day || '', range: rangeLabel(t.day),
           filename: f.name || ('필사_' + A.me.name + '.jpg'),
           mime: f.type || 'application/octet-stream', data: b64
@@ -403,6 +523,7 @@
             showUploaded(stateEl, res);
             return res;
           }
+          if (res && /본인 확인/.test(String(res.error || ''))) { pinLost('다시 본인 확인해 주세요'); return res; }
           throw new Error((res && res.error) || '업로드에 실패했습니다');
         }, function () {
           return pollUpload(key, 0, stateEl);   // 응답을 잃으면 상태를 다시 확인
@@ -485,7 +606,7 @@
     var q = load(LS_QUEUE, []) || [];
     if (!q.length) return;
     var item = q[0];
-    api(item.on ? 'check' : 'uncheck', { name: item.name, day: item.day, date: item.date })
+    api(item.on ? 'check' : 'uncheck', { name: item.name, day: item.day, date: item.date, pinToken: item.token || '' })
       .then(function (r) {
         if (r && r.ok) {
           var rest = q.slice(1); save(LS_QUEUE, rest);
@@ -583,7 +704,12 @@
         paintAdminPane();
       }).catch(function () { paintAdminPane('연동 상태를 확인하지 못했습니다'); });
     }
-    if (tab === 'roster') paintAdminPane();
+    if (tab === 'roster') {
+      paintAdminPane();
+      if (!A.rosterTs || Date.now() - A.rosterTs > 60000) {
+        refreshRoster().then(function () { paintAdminPane(); }).catch(function () {});
+      }
+    }
   }
 
   function paintAdminPane(err) {
@@ -785,7 +911,49 @@
     row2.appendChild(del); row2.appendChild(delBtn);
     pane.appendChild(row2);
 
+    // 회원 비밀번호(PIN) 관리
+    pane.appendChild(el('h4', 'at-h4', '회원 비밀번호 (휴대폰 뒤 4자리)'));
+    pane.appendChild(el('p', 'at-hint', '성도가 처음 이름을 고를 때 정한 4자리입니다. 잊었다고 하면 「비번 초기화」를 누르세요. 다음 접속 때 새로 정합니다.'));
+    var pf = el('input', 'at-input');
+    pf.placeholder = '이름 검색';
+    pane.appendChild(pf);
+    var plist = el('div', 'at-table at-pinlist');
+    pane.appendChild(plist);
+
+    function drawPins(q) {
+      plist.innerHTML = '';
+      var items = A.roster.filter(function (m) { return !q || m.n.indexOf(q) >= 0; });
+      if (!items.length) {
+        plist.appendChild(el('p', 'at-hint', A.roster.length ? '해당하는 이름이 없습니다.' : '등록된 이름이 없습니다.'));
+        return;
+      }
+      items.forEach(function (m) {
+        var row = el('div', 'at-trow');
+        var nm = el('div', 'at-pinrow-nm');
+        nm.appendChild(el('span', 'at-tname', m.n));
+        nm.appendChild(el('span', 'at-pinstat' + (m.hasPin ? ' on' : ''), m.hasPin ? 'PIN 설정됨' : '아직 없음'));
+        row.appendChild(nm);
+        var b = el('button', 'at-mini at-pinreset', '비번 초기화');
+        b.disabled = !m.hasPin;
+        b.onclick = function () { resetMemberPin(m); };
+        row.appendChild(b);
+        plist.appendChild(row);
+      });
+    }
+    drawPins('');
+    pf.addEventListener('input', function () { drawPins(this.value.trim()); });
+
     pane.appendChild(el('p', 'at-hint', '현재 ' + A.roster.length + '명'));
+  }
+
+  function resetMemberPin(m) {
+    if (!window.confirm(m.n + ' 님의 비밀번호를 초기화할까요?\n다음 접속 때 휴대폰 뒤 4자리를 새로 정합니다.')) return;
+    api('resetPin', { token: A.admin, name: m.n }).then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '초기화하지 못했습니다');
+      m.hasPin = false;
+      toast(m.n + ' 님의 비밀번호를 초기화했습니다');
+      return refreshRoster().then(function () { paintAdminPane(); });
+    }).catch(function (e) { toast(e.message); });
   }
 
   /* ── 지난 기수(4기) 자료 읽어 오기 ───────── */

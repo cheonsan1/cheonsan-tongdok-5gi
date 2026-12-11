@@ -10,7 +10,7 @@
 var SHEET_ID = '1jyUExLPJGXdowlPqksae5hxlaW1PAQoeSVAw4WT0YGc';
 var ROOT_FOLDER_ID = '1tyjIUbH-IZSAGJ5vN8kDVyTAcyqGfNkU';
 
-var SH = { dash: '대시보드', main: '출석표', juju: '누적완독기록', notes: '필사노트', conf: '설정' };
+var SH = { dash: '대시보드', main: '출석표', juju: '누적완독기록', notes: '필사노트', conf: '설정', pin: '회원PIN' };
 var DAY_COL_START = 6;      // F열 = 1일차
 var FIX_COLS = 5;           // A 이름 · B 누적독수 · C 완독일수 · D 진도율 · E 최근완독일
 var MAX_ROWS = 400;
@@ -122,6 +122,9 @@ function route_(action, p) {
     case 'notes': return notes_(p);
     case 'check': return check_(p, true);
     case 'uncheck': return check_(p, false);
+    case 'setPin': return setPin_(p);
+    case 'verifyPin': return verifyPin_(p);
+    case 'resetPin': return withAdmin_(p, resetPin_);
     case 'adminLogin': return adminLogin_(p);
     case 'reset': return withAdmin_(p, reset_);
     case 'register': return withAdmin_(p, register_);
@@ -151,7 +154,7 @@ function ping_() {
     members: members, today: todayISO_(), todayDay: dayOf_(todayISO_()),
     updated: upd ? String(upd) : '',
     sheetUrl: 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit',
-    version: 'v2'
+    version: 'v3'
   };
 }
 
@@ -174,8 +177,10 @@ function rosterRows_() {
 
 function roster_() {
   var list = rosterRows_();
+  var pins = pinMap_();
   var out = list.map(function (m) {
-    return { n: m.name, c: m.juju, d: m.done };
+    var p = pins[norm_(m.name)];
+    return { n: m.name, c: m.juju, d: m.done, hasPin: !!p };
   });
   return { ok: true, cohort: cohort_(), total: totalDays_(), list: out };
 }
@@ -235,6 +240,142 @@ function notes_(p) {
   return { ok: true, list: list };
 }
 
+/* ───────────────────────── 회원 PIN (휴대폰 뒤 4자리) ─────────────────────────
+ * 회원PIN 탭: 이름 | PIN해시 | 설정일시
+ * 해시는 절대 앱으로 내려보내지 않는다. 앱에는 hasPin(설정 여부)만 알려 준다.
+ * 확인에 성공하면 서명 토큰(pinToken)을 준다 — 회원PIN 행이 지워지면(관리자 초기화) 토큰도 즉시 무효가 된다.
+ */
+
+function pinRows_() {
+  var s = ss_().getSheetByName(SH.pin);
+  if (!s) return [];
+  var last = s.getLastRow();
+  if (last < 2) return [];
+  var v = s.getRange(2, 1, last - 1, 3).getValues();
+  var out = [];
+  for (var i = 0; i < v.length; i++) {
+    var n = String(v[i][0] == null ? '' : v[i][0]).trim();
+    var h = String(v[i][1] == null ? '' : v[i][1]).trim();
+    if (!n || !h) continue;
+    out.push({ row: i + 2, name: n, hash: h });
+  }
+  return out;
+}
+
+function pinMap_() {
+  var m = {};
+  pinRows_().forEach(function (r) { m[norm_(r.name)] = r; });
+  return m;
+}
+
+function pinOf_(name) {
+  var m = pinMap_();
+  return m[norm_(name)] || null;
+}
+
+function hashPin_(name, pin) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    SHEET_ID + ':PIN:' + norm_(name) + ':' + String(pin), Utilities.Charset.UTF_8);
+  return raw.map(function (b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+}
+
+function pinSecret_() {
+  var ps = PropertiesService.getScriptProperties();
+  var k = ps.getProperty('PIN_SECRET');
+  if (!k) {
+    k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    ps.setProperty('PIN_SECRET', k);
+  }
+  return k;
+}
+
+function pinToken_(name, hash) {
+  var sig = Utilities.computeHmacSha256Signature(norm_(name) + '|' + hash, pinSecret_());
+  var hex = sig.map(function (b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+  return Utilities.base64EncodeWebSafe(norm_(name), Utilities.Charset.UTF_8) + '.' + hex.slice(0, 40);
+}
+
+function pinTokenOk_(name, token) {
+  var rec = pinOf_(name);
+  if (!rec) return true;                 // PIN 없는 회원은 그대로 통과
+  var t = String(token || '');
+  if (!t) return false;
+  var want = pinToken_(rec.name, rec.hash);
+  if (t.length !== want.length) return false;
+  var diff = 0;
+  for (var i = 0; i < t.length; i++) diff |= (t.charCodeAt(i) ^ want.charCodeAt(i));
+  return diff === 0;
+}
+
+/** PIN이 설정된 회원이면 pinToken을 요구한다 */
+function requirePin_(name, token) {
+  if (!pinOf_(name)) return;
+  if (pinTokenOk_(name, token)) return;
+  throw new Error('본인 확인이 필요합니다. [출석]에서 내 이름을 다시 고르고 휴대폰 뒤 4자리를 입력해 주세요.');
+}
+
+function rosterHit_(name) {
+  var rows = rosterRows_();
+  for (var i = 0; i < rows.length; i++) if (norm_(rows[i].name) === norm_(name)) return rows[i];
+  return null;
+}
+
+function ensurePinSheet_() {
+  var ss = ss_();
+  var s = ss.getSheetByName(SH.pin);
+  if (!s) {
+    s = ss.insertSheet(SH.pin);
+    s.getRange(1, 1, 1, 3).setValues([['이름', 'PIN해시', '설정일시']]);
+    s.getRange(1, 1, 1, 3).setBackground('#4a5d7e').setFontColor('#ffffff').setFontWeight('bold')
+      .setHorizontalAlignment('center');
+    s.setFrozenRows(1);
+    s.setColumnWidth(1, 110); s.setColumnWidth(2, 420); s.setColumnWidth(3, 130);
+  }
+  return s;
+}
+
+function setPin_(p) {
+  var pin = String(p.pin == null ? '' : p.pin).trim();
+  var hit = rosterHit_(p.name);
+  if (!hit) return { ok: false, error: '명단에 없는 이름입니다: ' + String(p.name || '') };
+  if (!/^\d{4}$/.test(pin)) return { ok: false, error: '휴대폰 뒤 4자리 숫자를 입력해 주세요.' };
+  if (pinOf_(hit.name)) {
+    return { ok: false, already: true, error: '이미 비밀번호가 설정되어 있습니다. 설정하신 4자리를 입력해 주세요.' };
+  }
+  return withLock_(function () {
+    if (pinOf_(hit.name)) {
+      return { ok: false, already: true, error: '이미 비밀번호가 설정되어 있습니다. 설정하신 4자리를 입력해 주세요.' };
+    }
+    var hash = hashPin_(hit.name, pin);
+    ensurePinSheet_().appendRow([hit.name, hash, now_()]);
+    setConf_('마지막갱신', now_());
+    return { ok: true, name: hit.name, hasPin: true, token: pinToken_(hit.name, hash) };
+  });
+}
+
+function verifyPin_(p) {
+  var pin = String(p.pin == null ? '' : p.pin).trim();
+  var rec = pinOf_(p.name);
+  if (!rec) return { ok: false, needSet: true, error: '아직 비밀번호가 설정되지 않았습니다.' };
+  if (!/^\d{4}$/.test(pin)) return { ok: false, error: '휴대폰 뒤 4자리 숫자를 입력해 주세요.' };
+  if (rec.hash !== hashPin_(rec.name, pin)) return { ok: false, error: '비밀번호가 일치하지 않습니다.' };
+  return { ok: true, name: rec.name, hasPin: true, token: pinToken_(rec.name, rec.hash) };
+}
+
+function resetPin_(p) {
+  var name = norm_(p.name);
+  if (!name) throw new Error('이름이 없습니다');
+  var rows = pinRows_();
+  for (var i = 0; i < rows.length; i++) {
+    if (norm_(rows[i].name) === name) {
+      sh_(SH.pin).deleteRow(rows[i].row);
+      setConf_('마지막갱신', now_());
+      return { ok: true, name: rows[i].name, hasPin: false, reset: true };
+    }
+  }
+  return { ok: true, name: String(p.name || ''), hasPin: false, reset: false };
+}
+
 /* ───────────────────────── 완독 체크 ───────────────────────── */
 
 function withLock_(fn) {
@@ -247,6 +388,7 @@ function check_(p, on) {
   return withLock_(function () {
     var name = norm_(p.name);
     if (!name) throw new Error('이름이 없습니다');
+    requirePin_(name, p.pinToken);
     var total = totalDays_();
     var day = num_(p.day) || dayOf_(p.date) || dayOf_(todayISO_());
     if (!day || day < 1 || day > total) throw new Error('일차를 확인할 수 없습니다 (입력: ' + day + ')');
@@ -502,6 +644,7 @@ function upload_(p) {
   try {
     var name = String(p.name || '').trim();
     if (!name) throw new Error('이름이 없습니다');
+    requirePin_(name, p.pinToken);
     var data = String(p.data || '');
     if (!data) throw new Error('파일이 비어 있습니다');
     var bytes = Utilities.base64Decode(data);
@@ -543,7 +686,7 @@ function uploadStatus_(p) {
 
 function setup() {
   var ss = ss_();
-  var names = [SH.dash, SH.main, SH.juju, SH.notes, SH.conf];
+  var names = [SH.dash, SH.main, SH.juju, SH.notes, SH.conf, SH.pin];
   names.forEach(function (n) {
     if (!ss.getSheetByName(n)) ss.insertSheet(n);
   });
@@ -555,7 +698,9 @@ function setup() {
   buildMainSheet_();
   buildJujuSheet_();
   buildNotesSheet_();
+  buildPinSheet_();
   buildDash_();
+  setConf_('버전', 'v3 2026-12-11 (회원 PIN 잠금)');
   ss.setSpreadsheetTimeZone('Asia/Seoul');
   return { ok: true, url: ss.getUrl(), tabs: ss.getSheets().map(function (s) { return s.getName(); }) };
 }
@@ -571,7 +716,7 @@ function ensureConf_() {
     ['관리자비밀번호', hashPw_(DEFAULT_PW)],
     ['마지막갱신', now_()],
     ['시트ID', SHEET_ID],
-    ['버전', 'v2 2026-12-11 (조 항목 제거)'],
+    ['버전', 'v3 2026-12-11 (회원 PIN 잠금)'],
     ['비고', '']
   ];
   var rows = [['항목', '값']];
@@ -661,6 +806,26 @@ function buildJujuSheet_() {
     .setBackground('#fff2cc').setBold(true)
     .setRanges([s.getRange(2, 2, 300, 1)]).build();
   s.setConditionalFormatRules([rule]);
+}
+
+function buildPinSheet_() {
+  var s = sh_(SH.pin);
+  // 기존 PIN은 지우지 않고 서식만 다시 쓴다.
+  var last = s.getLastRow(), lastCol = Math.max(3, s.getLastColumn());
+  var keep = last > 1 ? s.getRange(2, 1, last - 1, lastCol).getValues() : [];
+  keep = keep.filter(function (r) {
+    return String(r[0] == null ? '' : r[0]).trim() !== '' && String(r[1] == null ? '' : r[1]).trim() !== '';
+  });
+  s.clear();
+  s.clearFormats();
+  s.getRange(1, 1, 1, 3).setValues([['이름', 'PIN해시', '설정일시']]);
+  if (keep.length) s.getRange(2, 1, keep.length, 3).setValues(keep.map(function (r) { return [r[0], r[1], r[2]]; }));
+  s.getRange(1, 1, 1, 3)
+    .setBackground('#4a5d7e').setFontColor('#ffffff').setFontWeight('bold')
+    .setHorizontalAlignment('center');
+  s.setFrozenRows(1);
+  s.setColumnWidth(1, 110); s.setColumnWidth(2, 420); s.setColumnWidth(3, 130);
+  s.getRange(2, 2, Math.max(1, keep.length), 1).setFontSize(8).setFontColor('#7a7a7a');
 }
 
 function buildNotesSheet_() {
