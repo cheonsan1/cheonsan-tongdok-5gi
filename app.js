@@ -300,6 +300,7 @@
     s = s.replace(/<div[^>]*id="D_[^"]*"[^>]*>[\s\S]*?<\/div>/g, '');
     s = s.replace(/<a[^>]*class="comment"[\s\S]*?<\/a>/g, '');
     s = s.replace(/<font[^>]*>\s*<\/font>/g, '');
+    s = s.replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ');
     s = s.replace(/<[^>]+>/g, '');
     s = decode(s).replace(/\u00a0/g, ' ');
     return s.replace(/\s+/g, ' ').trim();
@@ -331,6 +332,10 @@
   }
 
   function parseBibleHub(html) {
+    var cut = html.indexOf('<a name="footnotes">');
+    if (cut > 0) html = html.slice(0, cut);
+    html = html.replace(/<span class="footnote">[\s\S]*?<\/span>/g, '');
+    html = html.replace(/<p class="heading">[\s\S]*?<\/p>/g, '');
     var re = /<span class="reftext">[\s\S]*?<b>\s*(\d+)\s*<\/b>[\s\S]*?<\/span>/g;
     var marks = [], m;
     while ((m = re.exec(html))) marks.push({ v: +m[1], at: m.index, end: re.lastIndex });
