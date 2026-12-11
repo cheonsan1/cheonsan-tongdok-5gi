@@ -33,7 +33,13 @@
   .web-bar .wb-open{flex:none;text-decoration:none;background:var(--green);color:#fff;font-weight:700;font-size:14px;
     padding:9px 14px;border-radius:11px}
   .web-bar .wb-open.ghost{background:transparent;color:var(--green);border:1px solid var(--line)}
-  @media (max-width:520px){ .web-bar b{font-size:13.5px} .web-bar .wb-open{padding:8px 10px;font-size:12.5px} }
+  @media (max-width:600px){
+    .web-bar{padding:8px 12px}
+    .web-bar .wb-brand{min-width:0}
+    .web-bar .wb-brand b{font-size:13px;overflow:hidden;text-overflow:ellipsis}
+    .web-bar .wb-open{padding:8px 11px;font-size:12.5px}
+    .web-bar .wb-open.ghost{display:none}
+  }
   .toc{max-width:840px;margin:18px auto 0;padding:0 16px;display:grid;gap:8px}
   .toc a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);
     background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 14px;font-size:15px;font-weight:600}
