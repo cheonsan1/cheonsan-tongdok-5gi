@@ -6,7 +6,7 @@
 
   var API = 'https://script.google.com/macros/s/AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw/exec';
 
-  var LS_ME = 'td5.me.v1';        // {name, team}
+  var LS_ME = 'td5.me.v1';        // {name}
   var LS_ROSTER = 'td5.roster.v1'; // {ts, cohort, list}
   var LS_ADMIN = 'td5.admin.v1';   // {token, exp}
   var LS_QUEUE = 'td5.queue.v1';   // 미전송 체크
@@ -14,7 +14,7 @@
   var A = {
     roster: [], cohort: '5기', startISO: '2027-01-04', total: 150,
     me: null, mine: null, todayDay: 0, todayLabel: '', key: '',
-    view: 'home', admin: null, adminTab: 'today', team: '', adminRange: 'today',
+    view: 'home', admin: null, adminTab: 'today', adminRange: 'today',
     pending: false, rosterLoaded: false, rosterError: ''
   };
 
@@ -124,8 +124,7 @@
     return api('me', { name: A.me.name }).then(function (r) {
       if (r && r.ok) {
         A.mine = r;
-        A.me.team = r.team || A.me.team;
-        save(LS_ME, A.me);
+        save(LS_ME, { name: A.me.name });
       } else if (r && !r.ok && /명단에 없/.test(String(r.error))) {
         A.mine = null;
       }
@@ -185,26 +184,11 @@
     inp.type = 'search';
     inp.placeholder = '이름 검색 (예: 김은실)';
     hero.appendChild(inp);
-    var chips = el('div', 'at-chips');
-    chips.id = 'atTeams';
-    hero.appendChild(chips);
     body.appendChild(hero);
 
     var listBox = el('div', 'at-list');
     listBox.id = 'atNames';
     body.appendChild(listBox);
-
-    var teams = [];
-    A.roster.forEach(function (m) { if (m.t && teams.indexOf(m.t) < 0) teams.push(m.t); });
-    teams.sort();
-    var all = el('button', 'at-chip' + (A.team ? '' : ' on'), '전체');
-    all.onclick = function () { A.team = ''; render(); };
-    chips.appendChild(all);
-    teams.forEach(function (tm) {
-      var b = el('button', 'at-chip' + (A.team === tm ? ' on' : ''), tm);
-      b.onclick = function () { A.team = tm; render(); };
-      chips.appendChild(b);
-    });
 
     function drawNames(q) {
       listBox.innerHTML = '';
@@ -217,7 +201,6 @@
         return;
       }
       var items = A.roster.filter(function (m) {
-        if (A.team && m.t !== A.team) return false;
         if (q && m.n.indexOf(q) < 0) return false;
         return true;
       });
@@ -229,7 +212,6 @@
         var b = el('button', 'at-name-row');
         var n = el('div', 'at-nm');
         n.appendChild(el('b', null, m.n));
-        n.appendChild(el('span', null, m.t || '미배정'));
         b.appendChild(n);
         if (m.c) b.appendChild(el('span', 'at-juju', m.c + '독'));
         b.onclick = function () { choose(m); };
@@ -241,7 +223,7 @@
   }
 
   function choose(m) {
-    A.me = { name: m.n, team: m.t || '' };
+    A.me = { name: m.n };
     save(LS_ME, A.me);
     A.view = 'home';
     A.mine = null;
@@ -259,7 +241,6 @@
     var top = el('div', 'at-me-top');
     var nm = el('div', 'at-name');
     nm.appendChild(el('b', null, me.name));
-    nm.appendChild(el('span', 'at-team', m ? (m.team || '미배정') : (me.team || '')));
     top.appendChild(nm);
     var juju = m ? m.juju : 0;
     if (juju > 0) top.appendChild(el('span', 'at-badge', juju + '독 완료'));
@@ -322,7 +303,7 @@
     btn.disabled = true;
     btn.textContent = on ? '기록 중…' : '취소 중…';
     api(on ? 'check' : 'uncheck', {
-      name: A.me.name, team: A.me.team || '', day: t.day, date: iso(t.date)
+      name: A.me.name, day: t.day, date: iso(t.date)
     }).then(function (r) {
       if (!r || !r.ok) throw new Error((r && r.error) || '기록하지 못했습니다');
       if (!A.mine) A.mine = { days: [], done: 0, total: A.total, juju: 0 };
@@ -338,7 +319,7 @@
     }).catch(function (e) {
       btn.disabled = false;
       render();
-      queueAdd({ name: A.me.name, team: A.me.team || '', day: t.day, date: iso(t.date), on: on });
+      queueAdd({ name: A.me.name, day: t.day, date: iso(t.date), on: on });
       toast('연결이 불안정해 저장함에 담아 두었습니다. 다시 시도합니다.');
     });
   }
@@ -406,7 +387,7 @@
       stateEl.textContent = '올리는 중… (창을 닫지 마세요)';
       return fileToBase64(f).then(function (b64) {
         var payload = {
-          action: 'upload', key: key, name: A.me.name, team: A.me.team || '',
+          action: 'upload', key: key, name: A.me.name,
           day: t.day || '', range: rangeLabel(t.day),
           filename: f.name || ('필사_' + A.me.name + '.jpg'),
           mime: f.type || 'application/octet-stream', data: b64
@@ -504,7 +485,7 @@
     var q = load(LS_QUEUE, []) || [];
     if (!q.length) return;
     var item = q[0];
-    api(item.on ? 'check' : 'uncheck', { name: item.name, team: item.team, day: item.day, date: item.date })
+    api(item.on ? 'check' : 'uncheck', { name: item.name, day: item.day, date: item.date })
       .then(function (r) {
         if (r && r.ok) {
           var rest = q.slice(1); save(LS_QUEUE, rest);
@@ -629,20 +610,7 @@
     if (!d) return;
     if (!d.from) { pane.appendChild(el('p', 'at-hint', '개강 전입니다.')); return; }
 
-    var teams = ['전체'];
-    var tmap = {};
-    d.list.forEach(function (m) {
-      if (m.t && !tmap[m.t]) { tmap[m.t] = 1; teams.push(m.t); }
-    });
-    var sel = el('select', 'at-select');
-    teams.forEach(function (tm) {
-      var o = el('option', null, tm); o.value = tm === '전체' ? '' : tm; sel.appendChild(o);
-    });
-    sel.value = A.team || '';
-    sel.onchange = function () { A.team = this.value; paintAdminPane(); };
-    pane.appendChild(sel);
-
-    var list = d.list.filter(function (m) { return !A.team || m.t === A.team; });
+    var list = d.list;
     var done = list.filter(function (m) { return m.cnt > 0; });
     var miss = list.filter(function (m) { return m.cnt === 0; });
 
@@ -660,7 +628,7 @@
 
     var btn = el('button', 'at-soft-btn', '미독자 명단 복사');
     btn.onclick = function () {
-      var txt = miss.map(function (m) { return m.n + (m.t ? '(' + m.t + ')' : ''); }).join(', ');
+      var txt = miss.map(function (m) { return m.n; }).join(', ');
       copyText(txt || '미독자 없음');
     };
     pane.appendChild(btn);
@@ -672,7 +640,6 @@
     var g = el('div', 'at-namechips');
     arr.forEach(function (m) {
       var c = el('span', 'at-nchip ' + cls, m.n);
-      if (m.t) c.title = m.t;
       g.appendChild(c);
     });
     box.appendChild(g);
@@ -701,7 +668,7 @@
     var tbl = el('div', 'at-table');
     list.forEach(function (m) {
       var row = el('div', 'at-trow');
-      row.appendChild(el('span', 'at-tname', m.n + (m.t ? ' · ' + m.t : '')));
+      row.appendChild(el('span', 'at-tname', m.n));
       var ctrl = el('div', 'at-jctrl');
       var minus = el('button', 'at-mini', '−');
       var val = el('b', 'at-jval', (m.c || 0) + '독');
@@ -740,10 +707,10 @@
   }
 
   function paintRoster(pane) {
-    pane.appendChild(el('p', 'at-hint', '카톡·엑셀 명단을 그대로 붙여 넣으세요. 「1조 김철수」, 「김철수,1조」, 이름만 있어도 됩니다.'));
+    pane.appendChild(el('p', 'at-hint', '카톡·엑셀 명단을 그대로 붙여 넣으세요. 한 줄에 한 이름이면 됩니다.'));
     var ta = el('textarea', 'at-textarea');
     ta.id = 'atRosterText';
-    ta.placeholder = '1조 김철수\n1조 이영희\n2조 박민수\n…';
+    ta.placeholder = '김철수\n이영희\n박민수\n…';
     pane.appendChild(ta);
     var prev = el('p', 'at-hint');
     prev.id = 'atParsePrev';
@@ -756,7 +723,7 @@
     ta.addEventListener('input', function () {
       var parsed = parseRoster(this.value);
       prev.textContent = parsed.length ? parsed.length + '명 인식 · ' + parsed.slice(0, 4).map(function (p) {
-        return p.name + (p.team ? '(' + p.team + ')' : '');
+        return p.name;
       }).join(', ') + (parsed.length > 4 ? ' …' : '') : '';
     });
 
@@ -838,7 +805,7 @@
     var b1 = el('button', 'at-soft-btn', '4기 명단 가져오기');
     b1.onclick = function () {
       b1.disabled = true; b1.textContent = '불러오는 중…';
-      sbGet('chunsan_members', '?select=name,group').then(function (list) {
+      sbGet('chunsan_members', '?select=name').then(function (list) {
         var names = list.map(function (m) { return String(m.name || '').trim(); })
           .filter(function (n) { return n && !/테스트|확인용/.test(n); });
         ta.value = names.join('\n');
@@ -880,27 +847,24 @@
 
   function parseRoster(text) {
     var out = [], seen = {};
+    var TEAM = /^(?:\d+조|[가-힣]조|조\d+|.{1,4}팀|.{1,4}반)$/;
     String(text || '').split(/\r?\n/).forEach(function (line) {
       line = line.trim();
       if (!line) return;
       line = line.replace(/^\d+[\.\)]\s*/, '');
       var parts = line.split(/[,\t|]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-      if (parts.length === 1) {
-        var m = /^(\S+)\s+(.+)$/.exec(parts[0]);
-        if (m && /조$|팀$|반$/.test(m[1])) parts = [m[1], m[2]];
-        else if (m && /조$|팀$|반$/.test(m[2])) parts = [m[2], m[1]];
-      }
-      var team = '', name = '';
-      parts.forEach(function (p) {
-        if (/^(?:\d+조|[가-힣]조|.{1,4}팀|.{1,4}반)$/.test(p) || /^조\d+$/.test(p)) team = p;
-        else if (!name) name = p.replace(/\s+/g, '');
+      if (parts.length === 1) parts = parts[0].split(/\s+/).filter(Boolean);
+      // 예전 「1조 김철수」 표기가 붙어 있어도 이름만 남긴다.
+      var teamIdx = -1, teamCount = 0;
+      parts.forEach(function (p, i) {
+        if (TEAM.test(p)) { teamCount++; if (teamIdx < 0) teamIdx = i; }
       });
-      if (!name && parts.length) name = parts[0].replace(/\s+/g, '');
+      var nameParts = teamCount === 1 ? parts.filter(function (p, i) { return i !== teamIdx; }) : parts;
+      var name = nameParts.join('').replace(/\s+/g, '');
       if (!name) return;
-      var k = name;
-      if (seen[k]) return;
-      seen[k] = 1;
-      out.push({ name: name, team: team });
+      if (seen[name]) return;
+      seen[name] = 1;
+      out.push({ name: name });
     });
     return out;
   }

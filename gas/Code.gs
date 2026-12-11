@@ -11,8 +11,8 @@ var SHEET_ID = '1jyUExLPJGXdowlPqksae5hxlaW1PAQoeSVAw4WT0YGc';
 var ROOT_FOLDER_ID = '1tyjIUbH-IZSAGJ5vN8kDVyTAcyqGfNkU';
 
 var SH = { dash: '대시보드', main: '출석표', juju: '누적완독기록', notes: '필사노트', conf: '설정' };
-var DAY_COL_START = 7;      // G열 = 1일차
-var FIX_COLS = 6;           // A 이름 · B 조 · C 누적독수 · D 완독일수 · E 진도율 · F 최근완독일
+var DAY_COL_START = 6;      // F열 = 1일차
+var FIX_COLS = 5;           // A 이름 · B 누적독수 · C 완독일수 · D 진도율 · E 최근완독일
 var MAX_ROWS = 400;
 var DEFAULT_PW = '1004';
 
@@ -151,7 +151,7 @@ function ping_() {
     members: members, today: todayISO_(), todayDay: dayOf_(todayISO_()),
     updated: upd ? String(upd) : '',
     sheetUrl: 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit',
-    version: 'v1'
+    version: 'v2'
   };
 }
 
@@ -165,8 +165,8 @@ function rosterRows_() {
     var n = String(vals[i][0] == null ? '' : vals[i][0]).trim();
     if (!n) continue;
     out.push({
-      row: i + 2, name: n, team: String(vals[i][1] == null ? '' : vals[i][1]).trim(),
-      juju: num_(vals[i][2]), done: num_(vals[i][3])
+      row: i + 2, name: n,
+      juju: num_(vals[i][1]), done: num_(vals[i][2])
     });
   }
   return out;
@@ -175,7 +175,7 @@ function rosterRows_() {
 function roster_() {
   var list = rosterRows_();
   var out = list.map(function (m) {
-    return { n: m.name, t: m.team, c: m.juju, d: m.done };
+    return { n: m.name, c: m.juju, d: m.done };
   });
   return { ok: true, cohort: cohort_(), total: totalDays_(), list: out };
 }
@@ -192,7 +192,7 @@ function me_(p) {
   var days = [];
   for (var d = 0; d < vals.length; d++) if (String(vals[d]).trim() === '완독') days.push(d + 1);
   return {
-    ok: true, name: hit.name, team: hit.team, juju: hit.juju, done: days.length,
+    ok: true, name: hit.name, juju: hit.juju, done: days.length,
     total: total, days: days, todayDay: dayOf_(todayISO_())
   };
 }
@@ -213,7 +213,7 @@ function range_(p) {
     var r = block[m.row - firstRow] || [];
     var days = [], cnt = 0;
     for (var i = 0; i < r.length; i++) if (String(r[i]).trim() === '완독') { days.push(from + i); cnt++; }
-    return { n: m.name, t: m.team, c: m.juju, days: days, cnt: cnt };
+    return { n: m.name, c: m.juju, days: days, cnt: cnt };
   });
   return { ok: true, from: from, to: to, total: total, list: list };
 }
@@ -224,12 +224,12 @@ function notes_(p) {
   var limit = Math.min(60, num_(p.limit) || 20);
   if (last < 2) return { ok: true, list: [] };
   var start = Math.max(2, last - limit + 1);
-  var v = s.getRange(start, 1, last - start + 1, 7).getValues();
+  var v = s.getRange(start, 1, last - start + 1, 6).getValues();
   var list = v.reverse().map(function (r) {
     return {
       at: r[0] instanceof Date ? Utilities.formatDate(r[0], Session.getScriptTimeZone(), 'MM-dd HH:mm') : String(r[0]),
-      name: String(r[1]), team: String(r[2]), day: String(r[3]), range: String(r[4]),
-      file: String(r[5]), url: String(r[6])
+      name: String(r[1]), day: String(r[2]), range: String(r[3]),
+      file: String(r[4]), url: String(r[5])
     };
   });
   return { ok: true, list: list };
@@ -257,24 +257,24 @@ function check_(p, on) {
     for (var i = 0; i < rows.length; i++) if (norm_(rows[i].name) === name) { hit = rows[i]; break; }
 
     if (!hit) {
-      // 명단에 없으면 자동 등록 (조는 받은 값 또는 '미배정')
+      // 명단에 없으면 자동 등록 (이름만)
       var newRow = Math.max(2, s.getLastRow() + 1);
-      s.getRange(newRow, 1, 1, 2).setValues([[p.name || name, p.team || '미배정']]);
+      s.getRange(newRow, 1).setValue(p.name || name);
       writeRowFormulas_(s, newRow);
-      hit = { row: newRow, name: p.name || name, team: p.team || '미배정' };
+      hit = { row: newRow, name: p.name || name };
     }
 
     var col = DAY_COL_START + day - 1;
     if (on) {
       s.getRange(hit.row, col).setValue('완독');
-      s.getRange(hit.row, 6).setValue(p.date || iso_(planDates_()[day - 1]));
+      s.getRange(hit.row, 5).setValue(p.date || iso_(planDates_()[day - 1]));
     } else {
       s.getRange(hit.row, col).clearContent();
     }
     SpreadsheetApp.flush();
 
-    var done = num_(s.getRange(hit.row, 4).getDisplayValue());
-    if (!done) done = num_(s.getRange(hit.row, 4).getValue());
+    var done = num_(s.getRange(hit.row, 3).getDisplayValue());
+    if (!done) done = num_(s.getRange(hit.row, 3).getValue());
 
     var credited = false, juju = 0;
     if (on && done >= total) {
@@ -326,10 +326,10 @@ function writeRowFormulas_(s, row) {
   var total = totalDays_();
   var lastCol = DAY_COL_START + total - 1;
   var colLetter = colName_(lastCol);
-  s.getRange(row, 3).setFormula('=IFERROR(VLOOKUP($A' + row + ',' + SH.juju + '!$A:$B,2,FALSE),0)');
-  s.getRange(row, 4).setFormula('=COUNTIF(G' + row + ':' + colLetter + row + ',"완독")');
-  s.getRange(row, 5).setFormula('=IF($D' + row + '=0,0,$D' + row + '/' + total + ')');
-  s.getRange(row, 5).setNumberFormat('0.0%');
+  s.getRange(row, 2).setFormula('=IFERROR(VLOOKUP($A' + row + ',' + SH.juju + '!$A:$B,2,FALSE),0)');
+  s.getRange(row, 3).setFormula('=COUNTIF(F' + row + ':' + colLetter + row + ',"완독")');
+  s.getRange(row, 4).setFormula('=IF($C' + row + '=0,0,$C' + row + '/' + total + ')');
+  s.getRange(row, 4).setNumberFormat('0.0%');
 }
 
 function colName_(n) {
@@ -383,21 +383,15 @@ function register_(p) {
   list.forEach(function (it) {
     var name = String((it && it.name) || '').trim();
     if (!name) { skipped++; return; }
-    var team = String((it && it.team) || '').trim() || '미배정';
     var k = norm_(name);
-    if (have[k]) {
-      if (team !== '미배정' && team !== have[k].team) {
-        s.getRange(have[k].row, 2).setValue(team); updated++;
-      } else skipped++;
-      return;
-    }
-    toAppend.push([name, team]);
-    have[k] = { name: name, team: team };
+    if (have[k]) { skipped++; return; }
+    toAppend.push([name]);
+    have[k] = { name: name };
     added++;
   });
   if (toAppend.length) {
     var r0 = Math.max(2, s.getLastRow() + 1);
-    s.getRange(r0, 1, toAppend.length, 2).setValues(toAppend);
+    s.getRange(r0, 1, toAppend.length, 1).setValues(toAppend);
     var total = totalDays_();
     var lastCol = colName_(DAY_COL_START + total - 1);
     var forms = [];
@@ -405,12 +399,12 @@ function register_(p) {
       var r = r0 + i;
       forms.push([
         '=IFERROR(VLOOKUP($A' + r + ',' + SH.juju + '!$A:$B,2,FALSE),0)',
-        '=COUNTIF(G' + r + ':' + lastCol + r + ',"완독")',
-        '=IF($D' + r + '=0,0,$D' + r + '/' + total + ')'
+        '=COUNTIF(F' + r + ':' + lastCol + r + ',"완독")',
+        '=IF($C' + r + '=0,0,$C' + r + '/' + total + ')'
       ]);
     }
-    s.getRange(r0, 3, toAppend.length, 3).setFormulas(forms);
-    s.getRange(r0, 5, toAppend.length, 1).setNumberFormat('0.0%');
+    s.getRange(r0, 2, toAppend.length, 3).setFormulas(forms);
+    s.getRange(r0, 4, toAppend.length, 1).setNumberFormat('0.0%');
     s.getRange(r0, 1, toAppend.length, FIX_COLS).setHorizontalAlignment('center').setFontSize(9);
   }
   setConf_('마지막갱신', now_());
@@ -525,7 +519,7 @@ function upload_(p) {
     file.setDescription((cohort_() + ' ' + name + ' 필사노트 ' + (p.day ? p.day + '일차 ' : '') + (p.range || '')));
 
     var s = sh_(SH.notes);
-    s.appendRow([new Date(), name, String(p.team || ''), p.day ? (p.day + '일차') : '',
+    s.appendRow([new Date(), name, p.day ? (p.day + '일차') : '',
       String(p.range || ''), safe, file.getUrl()]);
     setConf_('마지막갱신', now_());
 
@@ -577,7 +571,7 @@ function ensureConf_() {
     ['관리자비밀번호', hashPw_(DEFAULT_PW)],
     ['마지막갱신', now_()],
     ['시트ID', SHEET_ID],
-    ['버전', 'v1 2026-12-11'],
+    ['버전', 'v2 2026-12-11 (조 항목 제거)'],
     ['비고', '']
   ];
   var rows = [['항목', '값']];
@@ -606,7 +600,7 @@ function buildMainSheet_() {
   s.clearFormats();
   var total = totalDays_();
   var dates = planDates_();
-  var head = ['이름', '조', '누적독수', '완독일수', '진도율', '최근완독일'];
+  var head = ['이름', '누적독수', '완독일수', '진도율', '최근완독일'];
   for (var d = 1; d <= total; d++) {
     var dt = dates[d - 1];
     head.push(d + '일차\n' + (dt.getMonth() + 1) + '/' + dt.getDate());
@@ -622,8 +616,8 @@ function buildMainSheet_() {
   s.setFrozenRows(1);
   s.setFrozenColumns(FIX_COLS);
 
-  s.setColumnWidth(1, 90); s.setColumnWidth(2, 62); s.setColumnWidth(3, 62);
-  s.setColumnWidth(4, 66); s.setColumnWidth(5, 58); s.setColumnWidth(6, 90);
+  s.setColumnWidth(1, 100); s.setColumnWidth(2, 62); s.setColumnWidth(3, 66);
+  s.setColumnWidth(4, 58); s.setColumnWidth(5, 90);
   for (var c = DAY_COL_START; c < DAY_COL_START + total; c++) s.setColumnWidth(c, 44);
 
   // 미리 서식 (명단이 들어올 자리)
@@ -632,7 +626,7 @@ function buildMainSheet_() {
   if (rows.length) {
     for (var i = 0; i < rows.length; i++) writeRowFormulas_(s, rows[i].row);
     s.getRange(2, 1, n, head.length).setHorizontalAlignment('center').setFontSize(9);
-    s.getRange(2, 1, n, 6).setHorizontalAlignment('center');
+    s.getRange(2, 1, n, FIX_COLS).setHorizontalAlignment('center');
   }
 
   // 완독 표시 조건부 서식
@@ -648,10 +642,14 @@ function buildMainSheet_() {
 
 function buildJujuSheet_() {
   var s = sh_(SH.juju);
-  var v = s.getLastRow() > 0 ? s.getRange(1, 1, s.getLastRow(), Math.max(5, s.getLastColumn())).getValues() : [];
+  // 기존 누적 기록은 지우지 않고 서식만 다시 쓴다.
+  var last = s.getLastRow(), lastCol = Math.max(5, s.getLastColumn());
+  var keep = last > 1 ? s.getRange(2, 1, last - 1, lastCol).getValues() : [];
+  keep = keep.filter(function (r) { return String(r[0] == null ? '' : r[0]).trim() !== ''; });
   s.clear();
   s.clearFormats();
   s.getRange(1, 1, 1, 5).setValues([['이름', '누적독수', '최근 완독일', '완독 기수', '비고']]);
+  if (keep.length) s.getRange(2, 1, keep.length, lastCol).setValues(keep);
   s.getRange(1, 1, 1, 5)
     .setBackground('#2f6b52').setFontColor('#ffffff').setFontWeight('bold')
     .setHorizontalAlignment('center');
@@ -669,14 +667,13 @@ function buildNotesSheet_() {
   var s = sh_(SH.notes);
   s.clear();
   s.clearFormats();
-  s.getRange(1, 1, 1, 7).setValues([['제출일시', '이름', '조', '일차', '범위', '파일', '드라이브 링크']]);
-  s.getRange(1, 1, 1, 7)
+  s.getRange(1, 1, 1, 6).setValues([['제출일시', '이름', '일차', '범위', '파일', '드라이브 링크']]);
+  s.getRange(1, 1, 1, 6)
     .setBackground('#4a5d7e').setFontColor('#ffffff').setFontWeight('bold')
     .setHorizontalAlignment('center');
   s.setFrozenRows(1);
   s.setColumnWidth(1, 130); s.setColumnWidth(2, 90); s.setColumnWidth(3, 70);
-  s.setColumnWidth(4, 70); s.setColumnWidth(5, 180); s.setColumnWidth(6, 220);
-  s.setColumnWidth(7, 300);
+  s.setColumnWidth(4, 180); s.setColumnWidth(5, 220); s.setColumnWidth(6, 300);
   s.getRange(2, 1, 400, 1).setNumberFormat('yyyy-mm-dd hh:mm');
 }
 
@@ -702,9 +699,9 @@ function buildDash_() {
   s.getRange('B5').setFormula('=COUNTA(' + SH.main + '!A2:A' + MAX_ROWS + ')');
   s.getRange('B6').setFormula('=TODAY()').setNumberFormat('yyyy-mm-dd (ddd)');
   s.getRange('B7').setFormula('=IF($B$6<' + SH.conf + '!B3,0,MIN(' + SH.conf + '!B4,NETWORKDAYS.INTL(' + SH.conf + '!B3,$B$6,"0000001")))').setNumberFormat('0');
-  s.getRange('B8').setFormula('=IF($B$7<1,0,COUNTIF(INDEX(' + SH.main + '!$G$2:' + colName_(DAY_COL_START + total - 1) + '$' + MAX_ROWS + ',0,$B$7),"완독"))');
+  s.getRange('B8').setFormula('=IF($B$7<1,0,COUNTIF(INDEX(' + SH.main + '!$' + colName_(DAY_COL_START) + '$2:' + colName_(DAY_COL_START + total - 1) + '$' + MAX_ROWS + ',0,$B$7),"완독"))');
   s.getRange('B9').setFormula('=IF($B$7<1,$B$5,MAX(0,$B$5-$B$8))');
-  s.getRange('B10').setFormula('=IFERROR(AVERAGE(' + SH.main + '!E2:E' + MAX_ROWS + '),0)').setNumberFormat('0.0%');
+  s.getRange('B10').setFormula('=IFERROR(AVERAGE(' + SH.main + '!D2:D' + MAX_ROWS + '),0)').setNumberFormat('0.0%');
 
   s.getRange('A12').setValue('누적 완독 분포').setFontWeight('bold').setFontColor('#ffffff').setBackground('#2f6b52');
   s.getRange('B12').setValue('인원').setFontWeight('bold').setFontColor('#ffffff').setBackground('#2f6b52').setHorizontalAlignment('center');
@@ -744,7 +741,7 @@ function test_() {
   out.setup = setup();
   out.ping = ping_();
   out.roster = roster_();
-  out.check = check_({ name: '테스트', team: '테스트조', day: 1 }, true);
+  out.check = check_({ name: '테스트', day: 1 }, true);
   out.me = me_({ name: '테스트' });
   out.juju = jujuOf_('테스트');
   return out;

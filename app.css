@@ -233,7 +233,6 @@ html[data-theme="dark"] .at-hero{background:linear-gradient(160deg,#20463a,#152b
 .at-me-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .at-name{display:flex;align-items:baseline;gap:7px;min-width:0}
 .at-name b{font-size:22px;letter-spacing:-.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.at-team{font-size:11.5px;font-weight:700;background:rgba(255,255,255,.18);padding:2px 8px;border-radius:99px;flex:none}
 .at-badge{font-size:11.5px;font-weight:800;background:var(--gold);color:#241f18;padding:4px 10px;border-radius:99px;flex:none}
 .at-stat{display:flex;justify-content:space-between;font-size:12.5px;opacity:.9;margin-top:14px}
 .at-stat b{font-size:13.5px}
