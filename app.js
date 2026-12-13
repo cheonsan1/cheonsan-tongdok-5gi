@@ -441,7 +441,15 @@
         AUDIO.playAt(i);
         if (!readerOpen) openReader(selected);
       });
-      head.appendChild(title); head.appendChild(play);
+      var memoBtn = el('button', 'ch-memo', '📝');
+      memoBtn.type = 'button';
+      memoBtn.title = '이 장 전체 은혜메모';
+      memoBtn.setAttribute('aria-label', chLabel(c.code, c.chap) + ' 전체 은혜메모');
+      if (findMemo(c.code, c.chap, 0)) memoBtn.classList.add('has');
+      memoBtn.addEventListener('click', function () {
+        openMemoEditor(c.code, c.chap, 0, '');
+      });
+      head.appendChild(title); head.appendChild(memoBtn); head.appendChild(play);
       var body = el('div', 'ch-body');
       body.innerHTML = '<div class="ch-loading"><span class="spinner"></span>본문을 불러오는 중…</div>';
       sec.appendChild(head); sec.appendChild(body);
@@ -454,7 +462,7 @@
     body.innerHTML = '<div class="ch-loading"><span class="spinner"></span>본문을 불러오는 중…</div>';
     return getChapter(verKey, code, chap, force).then(function (verses) {
       if (token !== loadToken) return;
-      renderVerses(body, verses);
+      renderVerses(body, verses, code, chap);
     }).catch(function (e) {
       if (token !== loadToken) return;
       var box = el('div', 'ch-error');
@@ -468,16 +476,44 @@
     });
   }
 
-  function renderVerses(body, verses) {
+  function renderVerses(body, verses, code, chap) {
     body.innerHTML = '';
     verses.forEach(function (v, i) {
       var p = el('p', 'verse');
       p.dataset.vidx = String(i);
+      p.dataset.v = String(v.v);
       var n = el('span', 'vnum', String(v.v));
       var t = el('span', 'vtext', v.t);
+      // 절 옆 작은 메모 버튼
+      var mb = el('button', 'vmem', '✎');
+      mb.type = 'button';
+      mb.setAttribute('aria-label', v.v + '절 은혜메모');
+      mb.title = '은혜메모';
+      mb.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        openMemoEditor(code, chap, v.v, v.t);
+      });
+      // 메모 버튼은 절 본문 끝에 인라인으로 붙여 줄 폭을 잡아먹지 않게 한다
+      t.appendChild(mb);
       p.appendChild(n); p.appendChild(t);
+      if (findMemo(code, chap, v.v)) p.classList.add('has-memo');
+      // 절을 눌러도 적을 수 있다(글을 선택하는 중이면 건드리지 않는다)
+      p.addEventListener('click', function () {
+        var sel = '';
+        try { sel = window.getSelection ? String(window.getSelection()) : ''; } catch (e) {}
+        if (sel) return;
+        openMemoEditor(code, chap, v.v, v.t);
+      });
       body.appendChild(p);
     });
+    // 모아 보기에서 눌러 온 자리로 이동
+    if (MEMO_JUMP && MEMO_JUMP.code === code && MEMO_JUMP.chap === chap) {
+      var j = MEMO_JUMP; MEMO_JUMP = null;
+      var tgt = j.verse
+        ? body.querySelector('.verse[data-v="' + j.verse + '"]')
+        : (body.parentNode.querySelector('.ch-head') || body.parentNode);
+      if (tgt) setTimeout(function () { flashVerse(tgt); }, 90);
+    }
   }
 
   /* ── 지금 읽는 절 표시 ─────────────────── */
@@ -967,6 +1003,8 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if ($('memoEdit').classList.contains('open')) { closeMemoEditor(); return; }
+      if ($('memoWrap').classList.contains('open')) { closeSheet('memoWrap'); return; }
       if ($('installWrap').classList.contains('open')) { closeSheet('installWrap'); return; }
       if ($('settingsWrap').classList.contains('open')) { closeSheet('settingsWrap'); return; }
       if ($('progressWrap').classList.contains('open')) { closeSheet('progressWrap'); return; }
@@ -1126,6 +1164,512 @@
     paint();
   }
 
+  /* ═══════════════════════ 은혜메모 ═══════════════════════
+   * 본문에서 받은 은혜를 절(또는 장 전체)에 적어 두고, 모아 보기·찾기·백업·복원.
+   * 저장은 이 기기(localStorage). 백업은 파일(JSON·TXT)과 성도 개인 드라이브 폴더.
+   * ─────────────────────────────────────────────────────────── */
+  var LS_MEMO = 'td5.memos.v1';
+  var LS_MEMO_SORT = 'td5.memosort.v1';
+  var GAS_API = 'https://script.google.com/macros/s/AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw/exec';
+  var MEMO = [];
+  var MEMO_SORT = 'new';
+  var MEMO_EDIT = null;
+  var MEMO_JUMP = null;
+
+  function pad2m(n) { return (n < 10 ? '0' : '') + n; }
+  function memoKey(code, chap, verse) { return code + '|' + chap + '|' + verse; }
+  function refOf(code, chap, verse) {
+    var b = BOOK[code];
+    return (b ? b.ko : code) + ' ' + chap + (verse ? ':' + verse : '장');
+  }
+  function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function normalizeMemo(m) {
+    var out = {
+      id: String(m.id || newId()),
+      code: String(m.code || ''), chap: Number(m.chap) || 0, verse: Number(m.verse) || 0,
+      ref: String(m.ref || ''), ver: String(m.ver || ''),
+      word: String(m.word || ''), memo: String(m.memo || '').trim(),
+      created: String(m.created || ''), updated: String(m.updated || m.created || '')
+    };
+    if (!out.ref) out.ref = refOf(out.code, out.chap, out.verse);
+    if (!out.updated) out.updated = new Date().toISOString();
+    return out;
+  }
+  function loadMemos() {
+    var raw = load(LS_MEMO, null);
+    var arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.items) ? raw.items : []);
+    MEMO = arr.filter(function (m) { return m && m.code && m.chap && m.memo; }).map(normalizeMemo);
+    MEMO_SORT = load(LS_MEMO_SORT, 'new') === 'bible' ? 'bible' : 'new';
+  }
+  function saveMemos() {
+    store(LS_MEMO, { v: 1, items: MEMO });
+    paintMemoCounts();
+  }
+  function findMemo(code, chap, verse) {
+    var k = memoKey(code, chap, verse);
+    for (var i = 0; i < MEMO.length; i++) {
+      if (memoKey(MEMO[i].code, MEMO[i].chap, MEMO[i].verse) === k) return MEMO[i];
+    }
+    return null;
+  }
+  function fmtWhen(s) {
+    if (!s) return '';
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return String(s);
+    return d.getFullYear() + '.' + pad2m(d.getMonth() + 1) + '.' + pad2m(d.getDate()) +
+      ' ' + pad2m(d.getHours()) + ':' + pad2m(d.getMinutes());
+  }
+  function fmtDay(s) {
+    if (!s) return '';
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return String(s);
+    return d.getFullYear() + '.' + pad2m(d.getMonth() + 1) + '.' + pad2m(d.getDate());
+  }
+
+  function paintMemoCounts() {
+    var n = MEMO.length;
+    var ct = $('memoCountText');
+    if (ct) ct.textContent = n
+      ? n + '개 적었습니다 · 모아 보기 · 백업'
+      : '읽으며 받은 은혜를 적어 두고 모아 봅니다';
+    var hc = $('memoHeadCount'); if (hc) hc.textContent = String(n);
+    var rc = $('rdMemoCount'); if (rc) rc.textContent = String(n);
+    var rb = $('rdMemos'); if (rb) rb.setAttribute('data-empty', n ? '0' : '1');
+    var st = $('memoStoreHint');
+    if (st) st.textContent = '지금 ' + n + '개 · 이 기기(브라우저)에 저장됩니다.';
+  }
+
+  /* ── 본문 표시 갱신 ─────────────────────── */
+  function flashVerse(node) {
+    try { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { node.scrollIntoView(); }
+    node.classList.add('memo-flash');
+    setTimeout(function () { node.classList.remove('memo-flash'); }, 3200);
+  }
+  function refreshMemoMarks() {
+    var secs = document.querySelectorAll('.ch');
+    for (var i = 0; i < secs.length; i++) {
+      var sec = secs[i], code = sec.dataset.code, chap = Number(sec.dataset.chap);
+      var vs = sec.querySelectorAll('.verse');
+      for (var k = 0; k < vs.length; k++) {
+        vs[k].classList.toggle('has-memo', !!findMemo(code, chap, Number(vs[k].dataset.v)));
+      }
+      var mb = sec.querySelector('.ch-memo');
+      if (mb) mb.classList.toggle('has', !!findMemo(code, chap, 0));
+    }
+  }
+
+  /* ── 쓰기·고치기 ─────────────────────────── */
+  function openMemoEditor(code, chap, verse, word) {
+    if (!code || !chap) return;
+    var ex = findMemo(code, chap, verse);
+    MEMO_EDIT = { code: code, chap: chap, verse: verse, word: word || (ex && ex.word) || '' };
+    $('meTitle').textContent = ex ? '은혜메모 고치기' : '은혜메모 쓰기';
+    $('meRef').textContent = refOf(code, chap, verse) +
+      (VER[S.version] ? ' · ' + VER[S.version].name : '');
+    $('meWord').textContent = MEMO_EDIT.word || '';
+    $('meText').value = ex ? ex.memo : '';
+    var del = $('meDelete');
+    del.hidden = !ex;
+    $('edActions').hidden = !ex;
+    del.classList.remove('armed');
+    del.textContent = '이 메모 삭제';
+    $('meMeta').textContent = ex
+      ? '처음 적은 날 ' + fmtWhen(ex.created) + (ex.updated && ex.updated !== ex.created ? ' · 고친 날 ' + fmtWhen(ex.updated) : '')
+      : '저장하면 이 기기에 남습니다. 「은혜메모 → 백업」에서 파일로도 내려받아 두세요.';
+    $('memoEdit').classList.add('open');
+    $('memoEdit').setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    setTimeout(function () { try { $('meText').focus(); } catch (e) {} }, 280);
+  }
+  function closeMemoEditor() {
+    $('memoEdit').classList.remove('open');
+    $('memoEdit').setAttribute('aria-hidden', 'true');
+    try { $('meText').blur(); } catch (e) {}
+    document.body.style.overflow = readerOpen ? 'hidden' : '';
+    MEMO_EDIT = null;
+  }
+  function saveMemoEdit() {
+    if (!MEMO_EDIT) return;
+    var txt = String($('meText').value || '').trim();
+    if (!txt) { toast('메모 내용을 적어 주세요'); try { $('meText').focus(); } catch (e) {} return; }
+    var target = { code: MEMO_EDIT.code, chap: MEMO_EDIT.chap, verse: MEMO_EDIT.verse, word: MEMO_EDIT.word };
+    var ex = findMemo(target.code, target.chap, target.verse);
+    var now = new Date().toISOString();
+    var rec = {
+      id: ex ? ex.id : newId(),
+      code: target.code, chap: target.chap, verse: target.verse,
+      ref: refOf(target.code, target.chap, target.verse),
+      ver: VER[S.version] ? VER[S.version].name : '',
+      word: target.word || (ex && ex.word) || '',
+      memo: txt,
+      created: ex && ex.created ? ex.created : now,
+      updated: now
+    };
+    if (ex) {
+      for (var i = 0; i < MEMO.length; i++) if (MEMO[i].id === ex.id) MEMO[i] = rec;
+    } else {
+      MEMO.push(rec);
+    }
+    saveMemos();
+    closeMemoEditor();
+    refreshMemoMarks();
+    if ($('memoWrap').classList.contains('open')) renderMemoList();
+    toast(ex ? '은혜메모를 고쳤습니다' : '은혜메모를 남겼습니다 · ' + rec.ref);
+  }
+  function deleteMemoNow(m) {
+    MEMO = MEMO.filter(function (x) { return x.id !== m.id; });
+    saveMemos();
+    refreshMemoMarks();
+    if ($('memoWrap').classList.contains('open')) renderMemoList();
+    toast('은혜메모를 지웠습니다');
+  }
+
+  /* ── 모아 보기 ─────────────────────────── */
+  function sortedMemos() {
+    var arr = MEMO.slice();
+    if (MEMO_SORT === 'bible') {
+      arr.sort(function (a, b) {
+        var ba = (BOOK[a.code] || {}).nr || 999, bb = (BOOK[b.code] || {}).nr || 999;
+        if (ba !== bb) return ba - bb;
+        if (a.chap !== b.chap) return a.chap - b.chap;
+        return a.verse - b.verse;
+      });
+    } else {
+      arr.sort(function (a, b) {
+        var ua = a.updated || a.created || '', ub = b.updated || b.created || '';
+        return ua === ub ? 0 : (ua < ub ? 1 : -1);
+      });
+    }
+    return arr;
+  }
+  function dayOfChapter(code, chap) {
+    if (!PLAN) return -1;
+    for (var i = 0; i < PLAN.days.length; i++) {
+      var rs = PLAN.days[i].r;
+      for (var k = 0; k < rs.length; k++) {
+        if (rs[k][0] === code && chap >= rs[k][1] && chap <= rs[k][2]) return i;
+      }
+    }
+    return -1;
+  }
+  function gotoMemo(m) {
+    var idx = dayOfChapter(m.code, m.chap);
+    if (idx < 0) { toast('통독표에서 이 장을 찾지 못했습니다'); return; }
+    closeSheet('memoWrap');
+    MEMO_JUMP = { code: m.code, chap: m.chap, verse: m.verse };
+    openReader(idx);
+    toast(m.ref + '로 이동합니다');
+  }
+
+  function renderMemoList() {
+    var box = $('memoList');
+    if (!box) return;
+    var q = String(($('memoSearch') && $('memoSearch').value) || '').trim().toLowerCase();
+    var all = sortedMemos();
+    var list = q ? all.filter(function (m) {
+      return (m.ref + ' ' + m.word + ' ' + m.memo + ' ' + m.ver).toLowerCase().indexOf(q) >= 0;
+    }) : all;
+    document.querySelectorAll('#memoSort button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.s === MEMO_SORT));
+    });
+    $('memoHeadCount').textContent = String(all.length);
+    box.innerHTML = '';
+    if (!all.length) {
+      var e0 = el('div', 'memo-empty');
+      e0.innerHTML = '아직 적은 은혜메모가 없습니다.<br>본문을 열어 절을 누르거나 절 옆 ✎를 누르면<br>그 자리에서 은혜메모를 적을 수 있습니다.';
+      box.appendChild(e0);
+      return;
+    }
+    if (!list.length) {
+      box.appendChild(el('div', 'memo-empty', '‘' + q + '’에 해당하는 은혜메모가 없습니다.'));
+      return;
+    }
+    list.forEach(function (m) {
+      var card = el('div', 'memo-item');
+      var head = el('div', 'mi-head');
+      head.appendChild(el('span', 'mi-ref', m.ref));
+      if (m.ver) head.appendChild(el('span', 'mi-ver', m.ver));
+      head.appendChild(el('span', 'mi-date', fmtDay(m.updated || m.created)));
+      card.appendChild(head);
+      if (m.word && m.verse) card.appendChild(el('div', 'mi-word', '“' + m.word + '”'));
+      card.appendChild(el('div', 'mi-memo', m.memo));
+      var acts = el('div', 'mi-acts');
+      var go = el('button', 'mi-btn go', '본문에서 보기');
+      go.type = 'button';
+      go.addEventListener('click', function (ev) { ev.stopPropagation(); gotoMemo(m); });
+      var ed = el('button', 'mi-btn', '고치기');
+      ed.type = 'button';
+      ed.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closeSheet('memoWrap');
+        openMemoEditor(m.code, m.chap, m.verse, m.word);
+      });
+      var del = el('button', 'mi-btn del', '삭제');
+      del.type = 'button';
+      var armed = false, armTimer = null;
+      del.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (!armed) {
+          armed = true;
+          del.classList.add('armed');
+          del.textContent = '한 번 더 누르면 삭제';
+          clearTimeout(armTimer);
+          armTimer = setTimeout(function () {
+            armed = false; del.classList.remove('armed'); del.textContent = '삭제';
+          }, 4000);
+          return;
+        }
+        clearTimeout(armTimer);
+        deleteMemoNow(m);
+      });
+      acts.appendChild(go); acts.appendChild(ed); acts.appendChild(del);
+      card.appendChild(acts);
+      card.addEventListener('click', function () { gotoMemo(m); });
+      box.appendChild(card);
+    });
+  }
+
+  function openMemoSheet() {
+    if ($('settingsWrap').classList.contains('open')) closeSheet('settingsWrap');
+    renderMemoList();
+    paintMemoCounts();
+    openSheet('memoWrap');
+    var dh = $('memoDriveHint');
+    var me = meLogin();
+    dh.textContent = me
+      ? '출석에 ' + me.name + ' 님으로 확인되어 있습니다. 누르면 「천산 성경통독 / ' + me.name + '」 폴더에 JSON 파일로 저장합니다.'
+      : '출석에서 이름과 4자리를 확인한 성도는 자기 드라이브 폴더에 바로 백업할 수 있습니다.';
+  }
+
+  /* ── 백업·복원 ─────────────────────────── */
+  function memoPayload() {
+    var now = new Date();
+    return {
+      app: '천산 성경통독 ' + (S.cohort || '5기'),
+      type: 'grace-memo-backup',
+      version: 1,
+      exportedAt: now.toISOString(),
+      cohort: S.cohort || '',
+      count: MEMO.length,
+      items: MEMO.map(function (m) {
+        return {
+          id: m.id, code: m.code, chap: m.chap, verse: m.verse,
+          ref: m.ref, ver: m.ver, word: m.word, memo: m.memo,
+          created: m.created, updated: m.updated
+        };
+      })
+    };
+  }
+  function todayStamp() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2m(d.getMonth() + 1) + '-' + pad2m(d.getDate());
+  }
+  function downloadFile(name, text, mime) {
+    try {
+      var blob = new Blob([text], { type: mime + ';charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 2000);
+      return true;
+    } catch (e) {
+      toast('파일을 만들지 못했습니다. 다른 브라우저로 열어 주세요.');
+      return false;
+    }
+  }
+  function exportMemoJSON() {
+    if (!MEMO.length) { toast('아직 적은 은혜메모가 없습니다'); return; }
+    var name = '은혜메모_백업_' + todayStamp() + '.json';
+    if (downloadFile(name, JSON.stringify(memoPayload(), null, 2), 'application/json'))
+      toast(name + ' 내려받았습니다');
+  }
+  function txtOfMemos() {
+    var arr = MEMO.slice().sort(function (a, b) {
+      var ba = (BOOK[a.code] || {}).nr || 999, bb = (BOOK[b.code] || {}).nr || 999;
+      if (ba !== bb) return ba - bb;
+      if (a.chap !== b.chap) return a.chap - b.chap;
+      return a.verse - b.verse;
+    });
+    var now = new Date();
+    var L = [];
+    L.push('천산 성경통독 ' + (S.cohort || '5기') + ' · 은혜메모');
+    L.push('내려받은 날: ' + dateLong(todayDate()) + ' ' + pad2m(now.getHours()) + ':' + pad2m(now.getMinutes()));
+    L.push('모두 ' + arr.length + '개');
+    L.push('');
+    arr.forEach(function (m, i) {
+      L.push('────────────────────────────');
+      L.push('[' + (i + 1) + '] ' + m.ref + (m.ver ? ' · ' + m.ver : ''));
+      if (m.created) L.push('  적은 날: ' + fmtWhen(m.created));
+      if (m.word) L.push('  말씀: ' + m.word);
+      L.push('  메모: ' + String(m.memo || '').split('\n').join('\n        '));
+      L.push('');
+    });
+    return '\ufeff' + L.join('\r\n');
+  }
+  function exportMemoTXT() {
+    if (!MEMO.length) { toast('아직 적은 은혜메모가 없습니다'); return; }
+    var name = '은혜메모_' + todayStamp() + '.txt';
+    if (downloadFile(name, txtOfMemos(), 'text/plain')) toast(name + ' 내려받았습니다');
+  }
+  function importMemoFile(file) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { toast('파일이 너무 큽니다 (8MB 이하)'); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var txt = String(fr.result || '').replace(/^\ufeff/, '');
+      var data = null;
+      try { data = JSON.parse(txt); } catch (e) {
+        toast('백업 파일이 아닙니다. JSON 백업 파일을 골라 주세요.');
+        return;
+      }
+      var items = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+      if (!items) { toast('백업 파일에서 은혜메모 목록을 찾지 못했습니다'); return; }
+      var added = 0, changed = 0, same = 0, skipped = 0;
+      items.forEach(function (raw) {
+        if (!raw || !raw.memo || !raw.code || !raw.chap) { skipped++; return; }
+        var m = normalizeMemo(raw);
+        var ex = findMemo(m.code, m.chap, m.verse);
+        if (!ex) { MEMO.push(m); added++; return; }
+        var a = ex.updated || ex.created || '', b = m.updated || m.created || '';
+        if (b > a && ex.memo !== m.memo) {
+          ex.memo = m.memo; ex.word = m.word || ex.word;
+          ex.ver = m.ver || ex.ver; ex.ref = m.ref || ex.ref; ex.updated = b;
+          changed++;
+        } else same++;
+      });
+      saveMemos();
+      refreshMemoMarks();
+      renderMemoList();
+      toast('백업 불러오기 — 새 메모 ' + added + '개' +
+        (changed ? ' · 최신 내용으로 고침 ' + changed + '개' : '') +
+        (same ? ' · 같은 메모 ' + same + '개' : '') +
+        (skipped ? ' · 건너뜀 ' + skipped + '개' : ''));
+    };
+    fr.onerror = function () { toast('파일을 읽지 못했습니다'); };
+    fr.readAsText(file, 'utf-8');
+  }
+
+  function meLogin() {
+    var m = load('td5.me.v1', null);
+    return m && m.name && m.token ? m : null;
+  }
+  function driveBackupMemo() {
+    var btn = $('memoDrive'), hint = $('memoDriveHint');
+    var me = meLogin();
+    if (!me) {
+      toast('출석에서 이름과 4자리를 먼저 확인해 주세요');
+      closeSheet('memoWrap');
+      var at = $('btnAttend');
+      if (at) at.click();
+      return;
+    }
+    if (!MEMO.length) { toast('아직 적은 은혜메모가 없습니다'); return; }
+    if (btn.disabled) return;
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '☁ 올리는 중…';
+    hint.textContent = '잠시만 기다려 주세요. 창을 닫지 마세요.';
+    var json = JSON.stringify(memoPayload(), null, 2);
+    var fname = '은혜메모_백업_' + todayStamp() + '.json';
+    var b64;
+    try { b64 = btoa(unescape(encodeURIComponent(json))); }
+    catch (e) {
+      btn.disabled = false; btn.textContent = old;
+      hint.textContent = '백업 파일을 만들지 못했습니다. JSON 저장으로 내려받아 주세요.';
+      return;
+    }
+    fetch(GAS_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'uploadMemo', key: 'memo' + Date.now(), name: me.name,
+        pinToken: me.token, day: '', range: '은혜메모 백업',
+        filename: fname, mime: 'application/json', data: b64
+      })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      // 서버에 uploadMemo 가 아직 배포되지 않았으면 필사노트 업로드(upload)로 대신한다
+      if (res && !res.ok && /알 수 없는 action/.test(String(res.error || ''))) {
+        return fetch(GAS_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'upload', key: 'memo' + Date.now(), name: me.name,
+            pinToken: me.token, day: '', range: '은혜메모 백업',
+            filename: fname, mime: 'application/json', data: b64
+          })
+        }).then(function (r) { return r.json(); });
+      }
+      return res;
+    }).then(function (res) {
+      btn.disabled = false; btn.textContent = old;
+      if (res && res.ok) {
+        hint.textContent = '✓ 드라이브 「천산 성경통독 / ' + me.name + '」 폴더에 저장했습니다. ';
+        var a = el('a', 'memo-link', '드라이브에서 열기');
+        a.href = res.url; a.target = '_blank'; a.rel = 'noopener';
+        hint.appendChild(a);
+        toast('구글 드라이브에 백업했습니다');
+      } else if (res && /본인 확인/.test(String(res.error || ''))) {
+        hint.textContent = '본인 확인이 만료되었습니다. 출석에서 4자리를 다시 확인한 뒤 백업해 주세요.';
+        toast('본인 확인을 다시 해 주세요');
+      } else {
+        hint.textContent = (res && res.error)
+          ? '드라이브 백업 실패: ' + res.error
+          : '드라이브 백업에 실패했습니다. 잠시 뒤 다시 시도해 주세요.';
+      }
+    }).catch(function () {
+      btn.disabled = false; btn.textContent = old;
+      hint.textContent = '연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+    });
+  }
+
+  function bindMemo() {
+    ['btnMemos', 'rdMemos', 'btnOpenMemos'].forEach(function (id) {
+      var b = $(id);
+      if (b) b.addEventListener('click', openMemoSheet);
+    });
+    $('memoSearch').addEventListener('input', renderMemoList);
+    document.querySelectorAll('#memoSort button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        MEMO_SORT = b.dataset.s === 'bible' ? 'bible' : 'new';
+        store(LS_MEMO_SORT, MEMO_SORT);
+        renderMemoList();
+      });
+    });
+    $('memoJson').addEventListener('click', exportMemoJSON);
+    $('memoTxt').addEventListener('click', exportMemoTXT);
+    $('memoImport').addEventListener('click', function () { $('memoFile').click(); });
+    $('memoFile').addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      this.value = '';
+      if (f) importMemoFile(f);
+    });
+    $('memoDrive').addEventListener('click', driveBackupMemo);
+    $('meClose').addEventListener('click', closeMemoEditor);
+    $('meSave').addEventListener('click', saveMemoEdit);
+    $('meDelete').addEventListener('click', function () {
+      if (!MEMO_EDIT) return;
+      var m = findMemo(MEMO_EDIT.code, MEMO_EDIT.chap, MEMO_EDIT.verse);
+      if (!m) return;
+      if (!this.classList.contains('armed')) {
+        this.classList.add('armed');
+        this.textContent = '한 번 더 누르면 삭제됩니다';
+        return;
+      }
+      this.hidden = true;
+      closeMemoEditor();
+      deleteMemoNow(m);
+    });
+    // Ctrl/⌘+Enter 로 저장
+    $('meText').addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); saveMemoEdit(); }
+    });
+  }
+
   /* ─────────────────────────── 시작 ─────────────────────────── */
   function boot() {
     loadSettings();
@@ -1145,6 +1689,9 @@
     buildDates(S.startDate);
     fillVersionSelects();
     bind();
+    loadMemos();
+    paintMemoCounts();
+    bindMemo();
     setupInstall();
 
     fetch('data/plan.json').then(function (r) { return r.json(); }).then(function (plan) {

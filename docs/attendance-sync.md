@@ -51,7 +51,8 @@
 | resetPin (관리자 token) | 그 회원의 회원PIN 행 삭제 → `hasPin: false`, 다음 접속 때 새로 정함 |
 | adminLogin → token | 관리자 인증(6시간) |
 | register / delMember / reset / adjust / delJuju / seedJuju / changePw | 관리자 기능 |
-| upload / uploadStatus | 필사노트 파일 업로드(12MB 이하) |
+| upload / uploadStatus | 필사노트 파일 업로드(12MB 이하) — 시트 `필사노트` 탭에도 기록 |
+| uploadMemo | 은혜메모 백업 파일 업로드 — 성도 개인 폴더에만 저장하고 시트에는 남기지 않음(같은 12MB 제한). **아직 배포본에 없으면** 앱이 `upload`로 대신 보냅니다 |
 | setup | 시트 서식 다시 만들기(편집기에서 직접 실행) |
 
 ## 코드 고치고 다시 배포하기

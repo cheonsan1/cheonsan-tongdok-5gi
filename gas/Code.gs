@@ -134,6 +134,7 @@ function route_(action, p) {
     case 'seedJuju': return withAdmin_(p, seedJuju_);
     case 'changePw': return withAdmin_(p, changePw_);
     case 'upload': return upload_(p);
+    case 'uploadMemo': return uploadMemo_(p);   // 은혜메모 백업 — 필사노트 시트에는 남기지 않는다
     case 'uploadStatus': return uploadStatus_(p);
     case 'setup': return setup();          // 편집기에서 한 번 실행
     case 'test': return test_();
@@ -669,6 +670,41 @@ function upload_(p) {
     var s = sh_(SH.notes);
     s.appendRow([new Date(), name, p.day ? (p.day + '일차') : '',
       String(p.range || ''), safe, file.getUrl()]);
+    setConf_('마지막갱신', now_());
+
+    var res = { ok: true, url: file.getUrl(), name: safe, folder: folder.getName() };
+    CacheService.getScriptCache().put('up_' + token, JSON.stringify(res), 900);
+    return res;
+  } catch (err) {
+    var e = { ok: false, error: String((err && err.message) || err) };
+    CacheService.getScriptCache().put('up_' + token, JSON.stringify(e), 900);
+    return e;
+  }
+}
+
+/* 은혜메모 백업 파일 — 성도 개인 폴더에만 저장하고 필사노트 시트에는 기록하지 않는다.
+ * (앱은 uploadMemo 를 먼저 보내고, 이 동작이 아직 배포되지 않았으면 upload 로 대신한다) */
+function uploadMemo_(p) {
+  var token = String(p.key || '');
+  try {
+    var name = String(p.name || '').trim();
+    if (!name) throw new Error('이름이 없습니다');
+    requirePin_(name, p.pinToken);
+    var data = String(p.data || '');
+    if (!data) throw new Error('파일이 비어 있습니다');
+    var bytes = Utilities.base64Decode(data);
+    if (bytes.length > 12 * 1024 * 1024) throw new Error('파일이 너무 큽니다 (12MB 이하)');
+    var mime = String(p.mime || 'application/json');
+    var fname = String(p.filename || ('은혜메모_백업_' + name + '.json'));
+
+    var root = DriveApp.getFolderById(ROOT_FOLDER_ID);
+    var folders = root.getFoldersByName(name);
+    var folder = folders.hasNext() ? folders.next() : root.createFolder(name);
+
+    var safe = fname.replace(/[\\/:*?"<>|]/g, '_');
+    var blob = Utilities.newBlob(bytes, mime, safe);
+    var file = folder.createFile(blob);
+    file.setDescription(cohort_() + ' ' + name + ' 은혜메모 백업');
     setConf_('마지막갱신', now_());
 
     var res = { ok: true, url: file.getUrl(), name: safe, folder: folder.getName() };
