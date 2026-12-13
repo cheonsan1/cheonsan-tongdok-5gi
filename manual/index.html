@@ -107,6 +107,9 @@
   .callout.soft b{color:var(--green)}
   .callout p{margin:0}
   .callout p + p{margin-top:6px}
+  .callout .ci{float:right;width:58px;height:58px;border-radius:13px;border:1px solid var(--line);
+    box-shadow:0 3px 10px rgba(60,45,15,.14);margin:1px 0 6px 12px;background:#fff}
+  .callout.check{min-height:66px}
 
   /* ── 그림 ─────────────────────────────── */
   .figs{display:grid;gap:14px;margin:18px 0 0}
@@ -117,6 +120,24 @@
     box-shadow:0 8px 20px rgba(60,45,15,.12);background:#fff}
   .figs figcaption{margin-top:7px;text-align:center;font-size:.7em;color:var(--ink2);line-height:1.45}
   .fig-label{display:block;margin-top:2px;color:var(--ink3);font-size:.9em}
+
+  /* ── 설치 흐름(①②③) ─────────────────── */
+  .flow{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:15px;counter-reset:fl}
+  .flow > li{position:relative;padding-left:40px;counter-increment:fl}
+  .flow > li::before{content:counter(fl);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;
+    background:var(--green);color:#fff;display:grid;place-items:center;font-size:.76em;font-weight:800}
+  .flow h3{margin:1px 0 0;font-size:1em;line-height:1.45}
+  .flow h3 b{color:var(--green)}
+  .bar-fig{margin:10px 0 0}
+  .bar-fig img{display:block;width:100%;border-radius:12px;border:1px solid var(--line);background:#fff}
+  .bar-fig figcaption{margin-top:6px;text-align:center;font-size:.7em;color:var(--ink2)}
+  .sheets{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 0}
+  .sheets figure{margin:0;text-align:center}
+  .sheets img{display:block;width:100%;border-radius:14px;border:1px solid var(--line);
+    box-shadow:0 8px 18px rgba(60,45,15,.12);background:#fff}
+  .sheets figcaption{margin-top:6px;font-size:.7em;color:var(--ink2);line-height:1.45}
+  .sheets figcaption b{display:block;font-size:1.04em;color:var(--ink)}
+  .sheets .fig-label{display:block;color:var(--ink3);font-size:.92em}
 
   /* ── 설치 두 갈래 ─────────────────────── */
   .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
@@ -175,6 +196,10 @@
     .cover h1{font-size:2.05em}
     .cover-shot img{max-width:240px}
     .two-col{grid-template-columns:1fr}
+    .flow{gap:13px}
+    .flow > li{padding-left:36px}
+    .sheets{grid-template-columns:1fr;gap:14px}
+    .sheets img{width:100%;max-width:100%;margin:0 auto}
     .figs.three{grid-template-columns:1fr 1fr}
     .figs.three figure:last-child{grid-column:1 / -1}
     .figs.three figure:last-child img{max-width:62%;margin:0 auto}
@@ -226,7 +251,7 @@
     /* 배경색(번호 배지·안내 상자)도 그대로 인쇄되도록 */
     html,body,.page,.page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .p-foot{position:absolute;left:15mm;right:15mm;bottom:8mm;margin:0;padding-top:3mm}
-    .figs.two figure{text-align:center}
+    .figs.two figure{text-align:center;align-self:center}
     .figs.two img{width:56mm;margin:0 auto}
     .figs.three figure{text-align:center}
     .figs.three img{width:41mm;margin:0 auto}
@@ -234,8 +259,23 @@
     #install .os-card{padding:4.5mm 5mm}
     #install .os-card .steps{gap:3mm}
     #install .os-card .steps > li{font-size:.9em}
-    #install .callout{margin-top:5mm}
-    #install .icon-note{margin-top:5mm;padding:4.5mm 5mm}
+    #install .callout{margin-top:3.4mm;padding:2.8mm 4mm}
+    #install .callout .ci{width:15mm;height:15mm;border-radius:3mm;margin:0 0 2mm 4mm}
+    #install .callout.check{min-height:0}
+    #install .icon-note{margin-top:4mm;padding:4mm 5mm}
+    /* ①②③ 설치 흐름 */
+    #install .flow{gap:3.4mm;margin-top:1.5mm}
+    #install .flow > li{padding-left:8mm}
+    #install .flow > li::before{width:6.4mm;height:6.4mm;font-size:8pt}
+    #install .flow h3{font-size:.96em}
+    #install .bar-fig{margin-top:2.5mm}
+    #install .bar-fig img{width:150mm;margin:0 auto;border-radius:3mm;box-shadow:none}
+    #install .bar-fig figcaption{font-size:.62em;margin-top:1.2mm}
+    #install .sheets{gap:4mm;margin-top:2.5mm}
+    #install .sheets img{width:auto;height:47mm;max-width:none;margin:0 auto;border-radius:3mm;box-shadow:none}
+    #install .sheets figcaption{font-size:.6em;margin-top:1.2mm;text-align:center}
+    #install .two-col{margin-top:3mm}
+    #install .two-col .os-card{font-size:.98em}
     .cover .p-foot{bottom:8mm}
   }
 </style>
@@ -285,7 +325,7 @@
       </div>
 
       <ul class="cover-list">
-        <li><span>1</span><b>홈 화면에 앱처럼 설치</b> — 주소를 외우지 않아도 됩니다.</li>
+        <li><span>1</span><b>홈 화면에 앱처럼 설치</b> — 초록색 [앱 설치] 버튼 하나로.</li>
         <li><span>2</span><b>오늘의 말씀 읽기</b> — 역본과 글자 크기를 내 눈에 맞게.</li>
         <li><span>3</span><b>AI 성우로 듣기</b> — 읽기 어려운 날에도 귀로.</li>
         <li><span>4</span><b>출석·완독 체크</b> — 오늘 읽은 것을 한 번에 기록.</li>
@@ -293,7 +333,7 @@
     </div>
 
     <figure class="cover-shot">
-      <img src="img/app-home.png" alt="성경통독 앱 첫 화면 — 오늘의 말씀 카드와 전체 진도, 통독표">
+      <img src="img/app-home.jpg" alt="성경통독 앱 첫 화면 — 오늘의 말씀 카드와 전체 진도, 통독표">
       <figcaption>앱을 열면 첫 화면에<br>오늘 읽을 말씀이 나옵니다.</figcaption>
     </figure>
   </div>
@@ -312,56 +352,74 @@
   <header class="p-head">
     <span class="step-no">1</span>
     <div>
-      <h2>스마트폰 홈 화면에 앱처럼 설치하기</h2>
-      <p class="lead">딱 한 번만 해 두시면, 다음부터는 홈 화면의 ‘성경통독’ 아이콘을 눌러 바로 여실 수 있습니다. 주소창이 사라져 글씨도 더 넓게 보입니다.</p>
+      <h2>오른쪽 위 초록색 [앱 설치] 버튼으로 설치하기</h2>
+      <p class="lead">앱 위쪽 오른쪽 끝에 초록색 <b>[앱 설치]</b> 버튼이 있습니다. 이 버튼 하나만 누르면, 쓰고 계신 기기에 맞는 설치 방법이 그림과 함께 나옵니다. 한 번만 해 두시면 다음부터는 홈 화면의 ‘성경통독’ 아이콘으로 바로 여실 수 있습니다.</p>
     </div>
   </header>
 
-  <div class="two-col">
-    <div class="os-card">
-      <h3><span class="os-badge">아</span>아이폰 · 아이패드</h3>
-      <p class="os-note">사파리(Safari) 브라우저에서</p>
-      <ol class="steps tight">
-        <li>사파리를 열고 <b>주소를 입력</b>하거나 QR을 찍어 접속합니다.</li>
-        <li>화면 <b>아래 가운데의 공유 버튼</b>
-          <span class="glyph" aria-label="공유"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3"/><path d="M8 7l4-4 4 4"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg></span>을 누릅니다.</li>
-        <li>나온 목록을 <b>위로 올려</b> <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
-        <li>오른쪽 위 <b>‘추가’</b>를 누르면 끝입니다.</li>
-      </ol>
-    </div>
+  <ol class="flow">
+    <li>
+      <h3>오른쪽 위 초록색 <b>[앱 설치]</b> 버튼을 누릅니다.</h3>
+      <figure class="bar-fig">
+        <img src="img/install-button.jpg" alt="앱 화면 오른쪽 위 — 출석·진도·설정 버튼 오른쪽 끝의 초록색 앱 설치 버튼">
+        <figcaption>‘출석 · 진도 · ⚙’ 바로 오른쪽, 맨 끝에 있는 초록색 버튼입니다.</figcaption>
+      </figure>
+    </li>
 
-    <div class="os-card">
-      <h3><span class="os-badge">안</span>안드로이드</h3>
-      <p class="os-note">크롬(Chrome) 브라우저에서</p>
-      <ol class="steps tight">
-        <li>크롬을 열고 <b>주소를 입력</b>하거나 QR을 찍어 접속합니다.</li>
-        <li>오른쪽 위 <b>점 세 개</b>
-          <span class="glyph dots" aria-label="메뉴"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></span>를 누릅니다.</li>
-        <li><b>‘앱 설치’</b> 또는 <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
-        <li><b>‘설치’</b>를 누르면 끝입니다.</li>
-      </ol>
-    </div>
-  </div>
+    <li>
+      <h3>기기에 맞는 설치 안내가 <b>화면 아래에서 올라옵니다.</b></h3>
+      <div class="sheets">
+        <figure>
+          <img src="img/install-iphone.jpg" alt="아이폰 설치 안내 — 공유 버튼, 홈 화면에 추가, 추가 세 단계">
+          <figcaption><b>아이폰 · 아이패드</b><span class="fig-label">공유 → 홈 화면에 추가 → 추가</span></figcaption>
+        </figure>
+        <figure>
+          <img src="img/install-android.jpg" alt="안드로이드 설치 안내 — 점 세 개 메뉴, 앱 설치, 설치 세 단계">
+          <figcaption><b>안드로이드</b><span class="fig-label">⋮ → 앱 설치 → 설치</span></figcaption>
+        </figure>
+        <figure>
+          <img src="img/install-kakao.jpg" alt="카카오톡 안에서 열었을 때 안내 — 다른 브라우저로 열기, 현재 주소 복사">
+          <figcaption><b>카카오톡 안에서 열었을 때</b><span class="fig-label">다른 브라우저로 열기 → 다시 설치</span></figcaption>
+        </figure>
+      </div>
+    </li>
+
+    <li>
+      <h3>안내에 나오는 순서대로 <b>마지막 버튼</b>([설치] 또는 [추가])을 누르면 끝입니다.</h3>
+
+      <div class="two-col">
+        <div class="os-card">
+          <h3><span class="os-badge">아</span>아이폰 · 아이패드</h3>
+          <p class="os-note">안내대로 세 번만 누르면 됩니다</p>
+          <ol class="steps tight">
+            <li>화면 <b>아래 가운데의 공유 버튼</b>
+              <span class="glyph" aria-label="공유"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3"/><path d="M8 7l4-4 4 4"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg></span>을 누릅니다.</li>
+            <li>나온 목록을 <b>위로 올려</b> <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
+            <li>오른쪽 위 <b>‘추가’</b>를 누르면 끝입니다.</li>
+          </ol>
+        </div>
+
+        <div class="os-card">
+          <h3><span class="os-badge">안</span>안드로이드</h3>
+          <p class="os-note">‘설치’ 창이 바로 뜨면 [설치]만 누르면 됩니다</p>
+          <ol class="steps tight">
+            <li>창이 뜨지 않으면 오른쪽 위 <b>점 세 개</b>
+              <span class="glyph dots" aria-label="메뉴"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></span>를 누릅니다.</li>
+            <li><b>‘앱 설치’</b> 또는 <b>‘홈 화면에 추가’</b>를 고릅니다.</li>
+            <li><b>[설치]</b>를 누르면 끝입니다.</li>
+          </ol>
+        </div>
+      </div>
+    </li>
+  </ol>
 
   <div class="callout">
-    <p><b>카카오톡이나 밴드 안에서 열었다면</b> 설치 메뉴가 보이지 않습니다. 오른쪽 위 <b>⋮</b>(또는 공유)을 눌러 <b>‘사파리로 열기’ · ‘다른 브라우저로 열기’</b>를 고른 뒤 위 방법을 따라 주세요.</p>
+    <p><b>카카오톡이나 밴드 안에서 열었다면</b> — 그 안에서는 설치가 막힙니다. 오른쪽 위 <b>⋮</b>(또는 공유)을 눌러 <b>‘다른 브라우저로 열기’</b>를 고르거나, 안내 아래 <b>[현재 주소 복사]</b>를 눌러 사파리·크롬 주소창에 붙여 넣으세요. 그 화면에서 초록색 [앱 설치] 버튼을 다시 누르면 됩니다.</p>
   </div>
 
-  <div class="callout soft">
-    <p><b>설치하면 좋은 점</b> — 홈 화면 아이콘 이름은 <b>‘성경통독’</b>입니다. 인터넷이 잠깐 끊겨도 보던 화면은 그대로 열립니다.</p>
-    <p>이미 설치하셨는데 다시 설치 화면이 보이면, 이미 앱으로 열고 계신 것이니 그냥 쓰시면 됩니다.</p>
-  </div>
-
-  <div class="callout">
-    <p><b>설치가 잘 되었는지 확인해 보세요</b> — 홈 화면에 생긴 <b>‘성경통독’</b> 아이콘을 눌렀을 때, 위쪽에 인터넷 주소창이 없이 앱처럼 열리면 잘 설치된 것입니다.</p>
-  </div>
-
-  <div class="icon-note">
-    <img src="../icons/icon-192.png" alt="홈 화면에 생기는 성경통독 앱 아이콘">
-    <div>
-      <b>홈 화면에 생기는 아이콘</b>
-      <p>초록 바탕에 빨간 십자가 그려진 아이콘입니다. 이름은 ‘성경통독’.</p>
-    </div>
+  <div class="callout soft check">
+    <img class="ci" src="../icons/icon-192.png" alt="홈 화면에 생기는 성경통독 앱 아이콘">
+    <p><b>설치가 잘 되었는지 확인해 보세요</b> — 홈 화면에 초록 바탕에 빨간 십자가 그려진 <b>‘성경통독’</b> 아이콘이 생깁니다. 그 아이콘을 눌렀을 때 위쪽에 인터넷 주소창 없이 앱처럼 열리면 잘 설치된 것입니다. 이미 앱처럼 열고 계시면 초록색 [앱 설치] 버튼은 보이지 않습니다.</p>
   </div>
 
   <div class="p-foot"><span><b>천산 성경통독 5기</b> 앱 사용 안내서</span><span>2 / 6</span></div>
@@ -391,7 +449,7 @@
       <figcaption><b>본문 읽기 화면</b><span class="fig-label">위쪽에서 역본과 글자 크기를 바꿉니다.</span></figcaption>
     </figure>
     <figure>
-      <img src="img/app-settings.png" alt="설정 화면 — 역본, 글자 크기(작게·보통·크게·아주 크게), 바탕(밝게·눈편한·어둡게)">
+      <img src="img/app-settings.jpg" alt="설정 화면 — 역본, 글자 크기(작게·보통·크게·아주 크게), 바탕(밝게·눈편한·어둡게)">
       <figcaption><b>설정(⚙) 화면</b><span class="fig-label">글자 크기와 바탕을 여기서도 바꿉니다.</span></figcaption>
     </figure>
   </div>
@@ -428,7 +486,7 @@
       <figcaption><b>듣는 중인 화면</b><span class="fig-label">읽는 절이 연한 초록색으로 표시됩니다.</span></figcaption>
     </figure>
     <figure>
-      <img src="img/app-settings.png" alt="설정 화면 — AI 성우 여성·남성 선택">
+      <img src="img/app-settings.jpg" alt="설정 화면 — AI 성우 여성·남성 선택">
       <figcaption><b>목소리 바꾸기</b><span class="fig-label">설정의 ‘AI 성우’에서도 바꿀 수 있습니다.</span></figcaption>
     </figure>
   </div>
@@ -508,6 +566,9 @@
 
     <dt>안내서를 다시 보고 싶어요.</dt>
     <dd>앱 맨 아래까지 내리면 <b>[📘 사용 안내서 보기]</b> 버튼이 있습니다. 오른쪽 위 <b>⚙ 설정</b> 안에도 같은 버튼이 있습니다.</dd>
+
+    <dt>오른쪽 위 초록색 [앱 설치] 버튼이 안 보여요.</dt>
+    <dd>이미 홈 화면의 <b>‘성경통독’</b> 아이콘으로 앱처럼 열고 계시면 그 버튼은 나오지 않습니다. <b>주소창이 있는 브라우저</b>로 열었을 때만 보입니다. 그래도 안 보이면 화면을 맨 위로 올려 보세요.</dd>
 
     <dt>글씨가 너무 작아요.</dt>
     <dd><b>⚙ 설정 → 글자 크기</b>에서 <b>‘아주 크게’</b>를 골라 주세요. 본문 위 ‘가’ 버튼으로도 바꿀 수 있습니다.</dd>

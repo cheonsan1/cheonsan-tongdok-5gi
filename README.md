@@ -6,6 +6,7 @@
 - 앱: <https://cheonsan1.github.io/cheonsan-tongdok-5gi/>
 - 통독표: 2027-01-04(월) 개강 · 주일 제외 월~토 · 25주 150일 · 66권 1,189장
 - 홈 화면에 추가하면 앱처럼 열립니다(PWA). 오른쪽 위 초록색 **앱 설치** 버튼을 누르면 기기·브라우저에 맞는 설치 순서를 안내합니다(카카오톡 안에서는 ‘다른 브라우저로 열기’ 안내 + 주소 복사).
+- 성도용 그림 안내서(6쪽): <https://cheonsan1.github.io/cheonsan-tongdok-5gi/manual/> · 인쇄용 PDF `manual/pdf/tongdok-5gi-manual.pdf`
 
 ![앱 첫 화면](docs/screenshots/main.png)
 
