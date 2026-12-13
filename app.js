@@ -967,6 +967,7 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      if ($('installWrap').classList.contains('open')) { closeSheet('installWrap'); return; }
       if ($('settingsWrap').classList.contains('open')) { closeSheet('settingsWrap'); return; }
       if ($('progressWrap').classList.contains('open')) { closeSheet('progressWrap'); return; }
       if (readerOpen) closeReader();
@@ -978,27 +979,137 @@
     try { if (window.matchMedia('(display-mode: standalone)').matches) return true; } catch (e) {}
     return window.navigator.standalone === true;
   }
-  function setupInstall() {
-    var box = $('installBox'), btn = $('btnInstall'), hint = $('installHint');
-    if (!box || !btn || !hint) return;
-    var deferred = null;
+
+  // 인앱 브라우저(카카오톡 등)에서는 브라우저의 설치 창이 열리지 않는다
+  function installKind() {
     var ua = navigator.userAgent || '';
     var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
+    var app = '';
+    if (/KAKAOTALK/i.test(ua)) app = '카카오톡';
+    else if (/NAVER\(inapp|NAVER\s*Inapp|inapp;\s*search/i.test(ua)) app = '네이버 앱';
+    else if (/Instagram/i.test(ua)) app = '인스타그램';
+    else if (/FBAN|FBAV|FB_IAB/i.test(ua)) app = '페이스북 앱';
+    else if (/DaumApps|Daum\(/i.test(ua)) app = '다음 앱';
+    return { ios: ios, android: /Android/i.test(ua), app: app };
+  }
+
+  function installGuide(kind) {
+    function step(n, html) { return '<li><span class="n">' + n + '</span><span>' + html + '</span></li>'; }
+
+    if (kind.app) {
+      return {
+        title: kind.app + '에서는 바로 설치가 안 돼요',
+        html: '<p class="ins-lead">' + kind.app + ' 안에서 열면 앱 설치 창이 나오지 않습니다.<br>아래 순서대로 하면 바로 설치할 수 있습니다.</p>'
+          + '<ol class="ins-steps">'
+          + step(1, '지금 화면 오른쪽 아래 <b>⋮</b> (또는 오른쪽 위 <b>⋯</b>)를 누릅니다.')
+          + step(2, '<span class="ins-key">다른 브라우저로 열기</span>를 고릅니다.')
+          + step(3, '열린 브라우저에서 오른쪽 위 <span class="ins-key">앱 설치</span>를 다시 누릅니다.')
+          + '</ol>'
+          + '<p class="ins-note">‘다른 브라우저로 열기’가 없으면 아래 <b>현재 주소 복사</b>를 누른 뒤 '
+          + (kind.ios ? '사파리' : '크롬·삼성 인터넷') + ' 주소창에 붙여 넣어 주세요.</p>'
+      };
+    }
+
+    if (kind.ios) {
+      return {
+        title: '아이폰·아이패드에 앱으로 설치',
+        html: '<p class="ins-lead">아이폰은 설치 버튼 한 번으로 끝나지 않아요.<br>공유 메뉴에서 세 단계면 홈 화면에 아이콘이 생깁니다.</p>'
+          + '<ol class="ins-steps">'
+          + step(1, '아래(사파리) 또는 위(크롬)의 <b>공유</b> 버튼 <span class="ins-key">□↑</span>을 누릅니다.')
+          + step(2, '메뉴를 내려 <b>홈 화면에 추가</b>를 누릅니다.')
+          + step(3, '오른쪽 위 <b>추가</b>를 누릅니다.')
+          + '</ol>'
+          + '<p class="ins-note">설치하면 주소 없이 홈 화면의 성경통독 아이콘으로 열립니다.</p>'
+      };
+    }
+
+    if (kind.android) {
+      return {
+        title: '휴대폰 홈 화면에 앱으로 설치',
+        html: '<p class="ins-lead">브라우저 메뉴에서 두 번만 누르면 홈 화면에 설치됩니다.</p>'
+          + '<ol class="ins-steps">'
+          + step(1, '오른쪽 위 <span class="ins-key">⋮</span>(크롬) 또는 <span class="ins-key">≡</span>(삼성 인터넷)을 누릅니다.')
+          + step(2, '<b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 고릅니다.')
+          + step(3, '<b>설치</b>를 누릅니다.')
+          + '</ol>'
+          + '<p class="ins-note">메뉴에 설치가 안 보이면 브라우저를 새로 열고 이 주소로 다시 들어와 보세요.</p>'
+      };
+    }
+
+    return {
+      title: 'PC 브라우저에 앱으로 설치',
+      html: '<p class="ins-lead">주소창 오른쪽의 설치 아이콘을 누르면 앱처럼 열립니다.</p>'
+        + '<ol class="ins-steps">'
+        + step(1, '주소창 오른쪽의 <b>설치 아이콘</b>(모니터에 ↓ 표시)을 누릅니다.')
+        + step(2, '<b>설치</b>를 누릅니다.')
+        + '</ol>'
+        + '<p class="ins-note">아이콘이 없으면 오른쪽 위 <span class="ins-key">⋮</span> → <b>저장 및 공유</b> → <b>설치</b>를 고르세요.</p>'
+    };
+  }
+
+  function copyPageUrl() {
+    var url = location.href.split('#')[0];
+    function done(ok) {
+      toast(ok ? '주소를 복사했습니다. 브라우저 주소창에 붙여 넣어 주세요.' : '주소: ' + url);
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = url; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-100px;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, url.length); } catch (e) {}
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () { done(true); }, fallback);
+    } else fallback();
+  }
+
+  function setupInstall() {
+    var topBtn = $('btnTopInstall'), box = $('installBox'), btn = $('btnInstall'), hint = $('installHint');
+    var deferred = null;
 
     function paint() {
-      if (isStandalone()) { box.classList.remove('show'); return; }
+      var sa = isStandalone();
+      if (topBtn) topBtn.hidden = sa;
+      if (!box) return;
+      if (sa) { box.classList.remove('show'); return; }
       box.classList.add('show');
-      if (deferred) {
-        btn.hidden = false;
-        hint.innerHTML = '설치하면 주소 없이 홈 화면 아이콘으로 열립니다.';
-      } else if (ios) {
-        btn.hidden = true;
-        hint.innerHTML = '아이폰·아이패드는 사파리 아래 공유 <b>□↑</b> → <b>홈 화면에 추가</b> → <b>추가</b>를 누르면 됩니다. <a href="manual/#install">그림으로 보기</a>';
-      } else {
-        btn.hidden = true;
-        hint.innerHTML = '브라우저 오른쪽 위 <b>⋮</b> 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 골라 주세요. <a href="manual/#install">그림으로 보기</a>';
+      if (btn) btn.hidden = false;
+      if (hint) hint.innerHTML = deferred
+        ? '한 번 누르면 설치 창이 열립니다. 창에서 <b>설치</b>를 누르면 끝납니다.'
+        : '누르면 이 기기에 맞는 설치 방법을 알려 드립니다.';
+    }
+
+    function showGuide() {
+      var g = installGuide(installKind());
+      $('insTitle').textContent = g.title;
+      $('insBody').innerHTML = g.html;
+      closeSheet('settingsWrap');
+      openSheet('installWrap');
+    }
+
+    function installNow() {
+      if (!deferred) { showGuide(); return; }
+      var d = deferred;
+      deferred = null;
+      var p = null;
+      try { d.prompt(); p = d.userChoice; } catch (e) { showGuide(); return; }
+      paint();
+      if (p && p.then) {
+        p.then(function (c) { paint(); if (!c || c.outcome !== 'accepted') showGuide(); },
+               function () { paint(); showGuide(); });
       }
     }
+
+    if (topBtn) topBtn.addEventListener('click', installNow);
+    if (btn) btn.addEventListener('click', installNow);
+    var cp = $('insCopy');
+    if (cp) cp.addEventListener('click', copyPageUrl);
 
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
@@ -1007,15 +1118,10 @@
     });
     window.addEventListener('appinstalled', function () {
       deferred = null;
-      box.classList.remove('show');
+      if (topBtn) topBtn.hidden = true;
+      if (box) box.classList.remove('show');
+      closeSheet('installWrap');
       toast('홈 화면에 앱을 설치했습니다');
-    });
-    btn.addEventListener('click', function () {
-      if (!deferred) return;
-      deferred.prompt();
-      var p = deferred.userChoice;
-      deferred = null;
-      if (p && p.then) p.then(paint, paint); else paint();
     });
     paint();
   }
