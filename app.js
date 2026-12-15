@@ -46,6 +46,26 @@
   var audioManifest = null;
   var memCache = {};        // IndexedDB 실패 시 대체 캐시
 
+  /* ─────────────────── 시트 연결 안전장치(도메인 차단) ───────────────────
+   * 이 앱은 천산중앙교회 구글 시트(Apps Script) 주소를 코드에 담고 있다.
+   * 다른 교회가 코드를 그대로 복사(Fork)해 <타인>.github.io 등에서 열면, 주소를 바꾸지
+   * 않은 한 우리 교회 시트로 출석·필사노트가 기록될 수 있다. 그래서 정해진 주소가 아니면
+   * Apps Script 로 요청을 보내지 않고 화면에서 먼저 막는다.
+   * ─────────────────────────────────────────────────────────────────── */
+  var CHEONSAN_SID = 'AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw';
+  var ALLOWED_HOSTS = ['cheonsan1.github.io', 'localhost', '127.0.0.1'];
+  var GUARD_MSG = '다른 교회에서 복제하신 경우 천산중앙교회 시트와 섞이지 않도록 본인 교회의 구글 시트(Apps Script) 주소를 먼저 설정해 주세요.';
+
+  var GUARD = (function () {
+    function host() { return String((window.location && window.location.hostname) || '').toLowerCase(); }
+    function hostAllowed() { return ALLOWED_HOSTS.indexOf(host()) >= 0; }
+    function isCheonsan(url) { return String(url || '').indexOf(CHEONSAN_SID) >= 0; }
+    /** 주소(url)가 천산중앙교회 시트인데 지금 접속한 곳이 우리 앱 주소가 아니면 true */
+    function blocked(url) { return isCheonsan(url) && !hostAllowed(); }
+    return { blocked: blocked, hostAllowed: hostAllowed, isCheonsan: isCheonsan, msg: GUARD_MSG };
+  })();
+  window.TD_GUARD = GUARD;
+
   /* ─────────────────────────── 작은 도구 ─────────────────────────── */
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, txt) {
@@ -1107,6 +1127,19 @@
     } else fallback();
   }
 
+  /** 접속 주소가 우리 앱이 아닌데 천산중앙교회 시트 주소가 그대로면, 화면 맨 위에 안내를 띄운다. */
+  function paintGuardNotice() {
+    if (!GUARD.blocked(GAS_API)) return;
+    var bar = document.createElement('div');
+    bar.id = 'guardNotice';
+    bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'margin:10px 12px 0;padding:12px 14px;border-radius:12px;background:#fff4e0;' +
+      'border:1px solid #e8b562;color:#6b4a10;font-size:14px;line-height:1.5';
+    bar.textContent = '⚠ ' + GUARD.msg;
+    var main = $('main');
+    if (main && main.parentNode) main.parentNode.insertBefore(bar, main);
+  }
+
   function setupInstall() {
     var topBtn = $('btnTopInstall'), box = $('installBox'), btn = $('btnInstall'), hint = $('installHint');
     var deferred = null;
@@ -1560,6 +1593,11 @@
   }
   function driveBackupMemo() {
     var btn = $('memoDrive'), hint = $('memoDriveHint');
+    if (GUARD.blocked(GAS_API)) {          // 타 도메인 복제본 → 서버로 아무것도 보내지 않는다
+      hint.textContent = GUARD.msg;
+      toast('구글 시트 주소를 먼저 설정해 주세요');
+      return;
+    }
     var me = meLogin();
     if (!me) {
       toast('출석에서 이름과 4자리를 먼저 확인해 주세요');
@@ -1693,6 +1731,7 @@
     paintMemoCounts();
     bindMemo();
     setupInstall();
+    paintGuardNotice();
 
     fetch('data/plan.json').then(function (r) { return r.json(); }).then(function (plan) {
       PLAN = plan;

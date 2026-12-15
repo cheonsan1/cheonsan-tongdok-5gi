@@ -6,6 +6,22 @@
 
   var API = 'https://script.google.com/macros/s/AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw/exec';
 
+  /* ── 타 도메인 복제본 보호 ─────────────────
+   * app.js 가 만든 window.TD_GUARD 를 그대로 쓴다. 접속한 곳이 우리 앱 주소가 아닌데
+   * 시트 주소가 아직 천산중앙교회 것이면, 서버로 아무 요청도 보내지 않고 화면에서 막는다.
+   */
+  var GUARD = window.TD_GUARD || (function () {
+    var SID = 'AKfycbwMUINHTLOdC1Nhx4dhBLOm8YGnMr4dVRQ4FrE-4geuP2qdZm7Ez5tgbR_fB_WdatglAw';
+    var OK = ['cheonsan1.github.io', 'localhost', '127.0.0.1'];
+    var h = String((window.location && window.location.hostname) || '').toLowerCase();
+    var msg = '다른 교회에서 복제하신 경우 천산중앙교회 시트와 섞이지 않도록 본인 교회의 구글 시트(Apps Script) 주소를 먼저 설정해 주세요.';
+    return {
+      blocked: function (url) { return OK.indexOf(h) < 0 && String(url || '').indexOf(SID) >= 0; },
+      msg: msg
+    };
+  })();
+  function gasBlocked() { return GUARD.blocked(API); }
+
   var LS_ME = 'td5.me.v1';        // {name, token} — token은 서버가 준 본인 확인 토큰
   var LS_ROSTER = 'td5.roster.v1'; // {ts, cohort, list}
   var LS_ADMIN = 'td5.admin.v1';   // {token, exp}
@@ -58,6 +74,7 @@
   function serverErr(m) { var e = new Error(m); e.server = true; return e; }
 
   function api(action, payload, waitMs) {
+    if (gasBlocked()) return Promise.reject(serverErr(GUARD.msg));
     var q = 'action=' + encodeURIComponent(action);
     if (payload) q += '&p=' + b64url(JSON.stringify(payload));
     var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -143,6 +160,8 @@
     $('attendPane').classList.add('open');
     $('attendPane').setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
+    A.blocked = gasBlocked();
+    if (A.blocked) { render(); return; }   // 타 도메인 복제본 → 서버 요청 없이 안내만
     A.me = load(LS_ME, null);
     if (A.me && !A.me.name) A.me = null;
     var cached = load(LS_ROSTER, null);
@@ -174,6 +193,7 @@
     var body = $('atBody');
     body.innerHTML = '';
     var t = dayForToday();
+    if (A.blocked) { setHead('출석 · 구글 시트 미연결'); return renderGuard(body); }
     var sub = A.cohort + ' · 오늘 ' + (t.day ? t.day + '일차' : '개강 전');
     setHead(sub);
 
@@ -181,6 +201,16 @@
     if (A.view === 'pin') return renderPin(body, t);
     if (A.view === 'admin') return renderAdmin(body, t);
     return renderHome(body, t);
+  }
+
+  /* ── 시트 미연결(타 도메인 복제본) 안내 ────── */
+  function renderGuard(body) {
+    var hero = el('section', 'at-hero at-guard');
+    hero.appendChild(el('h2', null, '구글 시트 연결이 먼저 필요합니다'));
+    hero.appendChild(el('p', 'at-hero-sub', GUARD.msg));
+    hero.appendChild(el('p', 'at-note', '이 기기에서 성경 읽기 · 진도 · 은혜메모 · 낭독은 그대로 쓰실 수 있습니다.'));
+    hero.appendChild(el('p', 'at-note', '설정하는 방법은 저장소의 README(다른 교회용 5분 세팅 안내)를 보세요.'));
+    body.appendChild(hero);
   }
 
   /* ── 이름 선택 ───────────────────────── */
@@ -517,6 +547,7 @@
   }
 
   function upload(file, t, stateEl) {
+    if (gasBlocked()) { toast(GUARD.msg); return; }
     var maxBytes = 8 * 1024 * 1024;
     var key = 'u' + Date.now() + Math.floor(Math.random() * 1000);
     stateEl.textContent = '준비 중…';
@@ -978,6 +1009,7 @@
   var SB = 'https://xgkskkwpmukfjlcbgylv.supabase.co/rest/v1';
   var SBK = 'sb_publishable_KTG9l2yhPQOD9r89n3GmwA_CNH5QQNk';
   function sbGet(table, query) {
+    if (gasBlocked()) return Promise.reject(new Error(GUARD.msg));
     return fetch(SB + '/' + table + (query || ''), {
       headers: { apikey: SBK, Authorization: 'Bearer ' + SBK }
     }).then(function (r) {
