@@ -845,7 +845,8 @@
   }
 
   /* ── 누적 독수 · 완주 명예의 전당 ───────── */
-  var HALL = { lv: 'all', q: '' };
+  var HALL = { lv: 'all', q: '', addOpen: false, addName: '', addCount: '' };
+  function normName_(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }
   function jujuBucket(c) { c = Math.max(0, Number(c) || 0); return c >= 5 ? 5 : c; }
   function jujuLevelLabel(lv) { return lv >= 5 ? '5독 이상' : lv + '독'; }
   function jujuSorted(list) {
@@ -944,6 +945,117 @@
     tools.appendChild(count);
     hall.appendChild(tools);
 
+    /* 빠진 이름 추가 — 누적완독기록에 없는 이름이면 adjust_ 가 새 행으로 넣는다 */
+    var addWrap = el('div', 'at-hall-add');
+    var addToggle = el('button', 'at-hall-addtoggle' + (HALL.addOpen ? ' on' : ''));
+    addToggle.type = 'button';
+    addToggle.id = 'atHallAddToggle';
+    addToggle.setAttribute('aria-expanded', HALL.addOpen ? 'true' : 'false');
+    addToggle.setAttribute('aria-controls', 'atHallAddBox');
+    addToggle.textContent = HALL.addOpen ? '− 닫기' : '+ 성도 추가';
+    addToggle.onclick = function () {
+      HALL.addOpen = !HALL.addOpen;
+      if (!HALL.addOpen) { HALL.addName = ''; HALL.addCount = ''; }
+      paintAdminPane();
+      if (HALL.addOpen) {
+        var f = $('atHallAddName');
+        if (f) { try { f.focus(); } catch (e) {} }
+      }
+    };
+    addWrap.appendChild(addToggle);
+    hall.appendChild(addWrap);
+
+    if (HALL.addOpen) {
+      var box = el('div', 'at-hall-addbox');
+      box.id = 'atHallAddBox';
+      var form = el('div', 'at-hall-addrow');
+      var nameInp = el('input', 'at-hall-addname');
+      nameInp.type = 'text';
+      nameInp.id = 'atHallAddName';
+      nameInp.placeholder = '이름';
+      nameInp.setAttribute('aria-label', '추가할 성도 이름');
+      nameInp.setAttribute('autocomplete', 'off');
+      nameInp.value = HALL.addName;
+      var countSel = el('select', 'at-hall-addcount');
+      countSel.id = 'atHallAddCount';
+      countSel.setAttribute('aria-label', '독수 선택');
+      var defCount = (HALL.lv !== 'all' && Number(HALL.lv) >= 1 && Number(HALL.lv) <= 5) ? Number(HALL.lv) : 1;
+      if (HALL.addCount && Number(HALL.addCount) >= 1 && Number(HALL.addCount) <= 5) defCount = Number(HALL.addCount);
+      for (var lv = 1; lv <= 5; lv++) {
+        var opt = el('option', null, lv + '독');
+        opt.value = String(lv);
+        if (lv === defCount) opt.selected = true;
+        countSel.appendChild(opt);
+      }
+      var addBtn = el('button', 'at-hall-addgo', '추가');
+      addBtn.type = 'button';
+      addBtn.id = 'atHallAddSubmit';
+      form.appendChild(nameInp); form.appendChild(countSel); form.appendChild(addBtn);
+      box.appendChild(form);
+      box.appendChild(el('p', 'at-hall-addhint', '이미 명예의 전당에 있는 이름은 덮어쓰지 않고 안내합니다.'));
+      hall.appendChild(box);
+
+      var revealRow = function (nm) {
+        try {
+          var cards = document.querySelectorAll('#atHallGrid .at-hall-card');
+          var node = null;
+          for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute('data-n') === nm) { node = cards[i]; break; }
+          var rows = document.querySelectorAll('#atJujuTable .at-trow');
+          var row = null;
+          for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-n') === nm) { row = rows[j]; break; }
+          if (node) { node.classList.add('flash'); try { node.scrollIntoView({ block: 'center' }); } catch (e) {} }
+          if (row) row.classList.add('flash');
+          setTimeout(function () {
+            if (node) node.classList.remove('flash');
+            if (row) row.classList.remove('flash');
+          }, 2200);
+        } catch (e) {}
+      };
+      var submitAdd = function () {
+        var name = String(nameInp.value || '').trim();
+        var cnt = Number(countSel.value) || 1;
+        HALL.addName = nameInp.value; HALL.addCount = String(cnt);
+        if (!name) { toast('이름을 입력해 주세요'); try { nameInp.focus(); } catch (e) {} return; }
+        var key = normName_(name);
+        var list = adminCache.juju || [];
+        var dup = null;
+        for (var i = 0; i < list.length; i++) if (normName_(list[i].n) === key) { dup = list[i]; break; }
+        if (dup) {
+          toast('이미 ' + (dup.c || 0) + '독으로 등록된 이름입니다');
+          HALL.q = dup.n;
+          if (HALL.lv !== 'all' && Number(HALL.lv) !== jujuBucket(dup.c)) HALL.lv = 'all';
+          paintAdminPane();
+          revealRow(dup.n);
+          return;
+        }
+        if (addBtn.disabled) return;
+        addBtn.disabled = true;
+        addBtn.textContent = '추가 중…';
+        api('adjust', { token: A.admin, name: name, count: cnt, note: '수동 추가' }).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.error) || '추가하지 못했습니다');
+          var arr = adminCache.juju || (adminCache.juju = []);
+          var hit = null;
+          for (var j = 0; j < arr.length; j++) if (normName_(arr[j].n) === key) { hit = arr[j]; break; }
+          if (hit) hit.c = cnt; else arr.push({ n: name, c: cnt, date: '', cohort: '' });
+          HALL.addOpen = false; HALL.addName = ''; HALL.addCount = '';
+          HALL.q = '';
+          if (HALL.lv !== 'all' && Number(HALL.lv) !== jujuBucket(cnt)) HALL.lv = 'all';
+          paintAdminPane();
+          revealRow(name);
+          toast(adminCache.jujuFallback
+            ? '시트에 추가했습니다 (Apps Script 새 버전 배포 후에는 새로고침해도 그대로 보입니다)'
+            : (name + ' 님을 ' + cnt + '독으로 추가했습니다'));
+        }).catch(function (e) {
+          if (addBtn && addBtn.parentNode) { addBtn.disabled = false; addBtn.textContent = '추가'; }
+          toast((e && e.message) || '추가하지 못했습니다');
+        });
+      };
+      nameInp.addEventListener('input', function () { HALL.addName = this.value; });
+      countSel.addEventListener('change', function () { HALL.addCount = this.value; });
+      addBtn.onclick = function () { submitAdd(); };
+      nameInp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitAdd(); } });
+    }
+
     var grid = el('div', 'at-hall-grid');
     grid.id = 'atHallGrid';
     hall.appendChild(grid);
@@ -977,6 +1089,7 @@
       }
       cards.forEach(function (m) {
         var card = el('div', 'at-hall-card lv' + jujuBucket(m.c));
+        card.setAttribute('data-n', m.n);
         card.title = m.n + ' · ' + (m.c || 0) + '독' + (m.date ? ' · 최근 완독 ' + m.date : '');
         card.appendChild(el('span', 'at-hall-nm', m.n));
         var sub = (m.c || 0) + '독';
@@ -988,6 +1101,7 @@
       tbl.innerHTML = '';
       shown.forEach(function (m) {
         var row = el('div', 'at-trow');
+        row.setAttribute('data-n', m.n);
         row.title = (m.date ? '최근 완독 ' + m.date : '') + (m.cohort ? ' · ' + m.cohort : '');
         row.appendChild(el('span', 'at-tname', m.n));
         var ctrl = el('div', 'at-jctrl');

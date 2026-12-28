@@ -620,10 +620,12 @@ function adjust_(p) {
     if (norm_(v[i][0]) === n) {
       s.getRange(i + 2, 2).setValue(count);
       if (p.note != null) s.getRange(i + 2, 5).setValue(String(p.note));
+      if (p.date) s.getRange(i + 2, 3).setValue(String(p.date));
       return { ok: true, name: name, count: count };
     }
   }
-  s.appendRow([name, count, '', '', p.note ? String(p.note) : '수동 추가']);
+  // 선택 date(YYYY-MM-DD)를 보내면 최근 완독일 칸에 함께 저장한다(앱은 보내지 않으면 그대로 빈 칸).
+  s.appendRow([name, count, p.date ? String(p.date) : '', '', p.note ? String(p.note) : '수동 추가']);
   return { ok: true, name: name, count: count };
 }
 

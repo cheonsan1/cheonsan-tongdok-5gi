@@ -661,6 +661,32 @@ html[data-theme="dark"] .at-hch.on i{color:rgba(13,26,20,.75)}
 .at-hall-card.lv4 .at-hall-sub2,.at-hall-card.lv5 .at-hall-sub2{color:color-mix(in srgb,var(--gold) 78%,var(--ink))}
 .at-manual{margin-top:16px}
 .at-manual .at-h4{margin-top:0}
+.at-hall-add{margin:0 0 9px}
+.at-hall-addtoggle{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:8px 10px;
+  border-radius:11px;border:1px dashed color-mix(in srgb,var(--accent2) 42%,var(--line));
+  background:color-mix(in srgb,var(--accent2) 5%,var(--bg));font-size:12.5px;font-weight:800;
+  letter-spacing:-.2px;line-height:1.2;color:var(--accent2)}
+.at-hall-addtoggle.on{border-style:solid;background:color-mix(in srgb,var(--accent2) 12%,var(--bg))}
+.at-hall-addtoggle:focus-visible{outline:2px solid color-mix(in srgb,var(--accent2) 55%,transparent);outline-offset:1px}
+.at-hall-addbox{margin:-3px 0 10px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.at-hall-addrow{display:flex;flex-wrap:wrap;gap:6px}
+.at-hall-addname{flex:1 1 100%;min-width:0;padding:9px 11px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);font-size:16px;font-weight:600;color:var(--ink);-webkit-appearance:none;appearance:none}
+.at-hall-addname::placeholder{color:var(--ink3);font-weight:600}
+.at-hall-addcount{flex:1 1 84px;min-width:0;padding:9px 8px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);font-size:16px;font-weight:700;color:var(--ink)}
+.at-hall-addgo{flex:1 1 96px;min-height:42px;padding:0 14px;border-radius:10px;border:0;
+  background:var(--accent);color:var(--accent-ink);font-size:14px;font-weight:800;letter-spacing:-.2px}
+.at-hall-addgo:disabled{opacity:.6}
+.at-hall-addname:focus,.at-hall-addcount:focus{outline:2px solid color-mix(in srgb,var(--accent2) 45%,transparent);outline-offset:1px}
+.at-hall-addhint{margin:7px 1px 0;font-size:11px;font-weight:600;line-height:1.45;color:var(--ink3)}
+.at-hall-card.flash{box-shadow:0 0 0 2px var(--accent2)}
+.at-trow.flash{border-radius:8px;background:color-mix(in srgb,var(--accent2) 10%,transparent)}
+@media(min-width:431px){
+  .at-hall-addname{flex:1 1 160px}
+  .at-hall-addcount{flex:0 0 88px}
+  .at-hall-addgo{flex:0 0 auto}
+}
 @media(min-width:431px){
   .at-hall{padding:14px 14px 16px}
   .at-hall-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
