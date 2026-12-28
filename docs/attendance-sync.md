@@ -45,7 +45,7 @@
 
 | action | 설명 |
 | --- | --- |
-| ping / roster / me / range / notes | 읽기 |
+| ping / roster / jujuList / me / range / notes | 읽기 (`jujuList` = 누적완독기록 탭 전체 `{n, c, date, cohort}` → 명예의 전당. **아직 배포본에 없으면** 앱이 Supabase `chunsan_juju` 1~4기 누적으로 대체 표시하고 안내 한 줄을 띄웁니다) |
 | check / uncheck | 완독 체크(명단에 없으면 자동 등록). PIN이 설정된 회원은 `pinToken` 필요 |
 | setPin / verifyPin | 성도 본인확인 4자리 정하기 / 확인 → `{ok, token}`(서명 pinToken) |
 | resetPin (관리자 token) | 그 회원의 회원PIN 행 삭제 → `hasPin: false`, 다음 접속 때 새로 정함 |

@@ -742,10 +742,19 @@
       }).catch(function () { paintAdminPane('명단을 불러오지 못했습니다'); });
     }
     if (tab === 'juju') {
-      api('roster').then(function (r) {
-        adminCache.juju = (r && r.list) || [];
+      // 명예의 전당: 누적완독기록 탭 전체(jujuList). 시트 새 버전 배포 전(알 수 없는 action)이면
+      // 자동으로 Supabase 1~4기 누적 기록으로 같은 화면을 띄운다.
+      adminCache.jujuFallback = false;
+      api('jujuList').then(function (r) {
+        if (!r || !r.ok) {
+          var em = String((r && r.error) || '');
+          if (/알 수 없는 action/.test(em)) return jujuFromSupabase_();
+          throw new Error(em || '누적 기록을 불러오지 못했습니다');
+        }
+        adminCache.juju = mapJujuRows_(r.list || []);
+        adminCache.jujuFallback = false;
         paintAdminPane();
-      }).catch(function () { paintAdminPane('불러오지 못했습니다'); });
+      }).catch(function (e) { paintAdminPane((e && e.message) || '불러오지 못했습니다'); });
     }
     if (tab === 'set') {
       api('ping').then(function (r) {
@@ -835,31 +844,172 @@
     document.body.removeChild(ta);
   }
 
-  function paintJuju(pane) {
-    var list = adminCache.juju;
-    if (!list) return;
-    list = list.slice().sort(function (a, b) { return (b.c || 0) - (a.c || 0) || a.n.localeCompare(b.n); });
-    pane.appendChild(el('p', 'at-hint', '누적 완독은 기수를 바꿔도 유지됩니다. 이름을 눌러 수동으로 고칠 수 있습니다.'));
-    var tbl = el('div', 'at-table');
-    list.forEach(function (m) {
-      var row = el('div', 'at-trow');
-      row.appendChild(el('span', 'at-tname', m.n));
-      var ctrl = el('div', 'at-jctrl');
-      var minus = el('button', 'at-mini', '−');
-      var val = el('b', 'at-jval', (m.c || 0) + '독');
-      var plus = el('button', 'at-mini', '+');
-      minus.onclick = function () { adjust(m.n, Math.max(0, (m.c || 0) - 1)); };
-      plus.onclick = function () { adjust(m.n, (m.c || 0) + 1); };
-      ctrl.appendChild(minus); ctrl.appendChild(val); ctrl.appendChild(plus);
-      row.appendChild(ctrl);
-      var del = el('button', 'at-mini at-mini-del', '×');
-      del.title = '누적 기록에서 지우기';
-      del.onclick = function () { delJuju(m.n); };
-      row.appendChild(del);
-      tbl.appendChild(row);
+  /* ── 누적 독수 · 완주 명예의 전당 ───────── */
+  var HALL = { lv: 'all', q: '' };
+  function jujuBucket(c) { c = Math.max(0, Number(c) || 0); return c >= 5 ? 5 : c; }
+  function jujuLevelLabel(lv) { return lv >= 5 ? '5독 이상' : lv + '독'; }
+  function jujuSorted(list) {
+    return (list || []).slice().sort(function (a, b) {
+      return (b.c || 0) - (a.c || 0) || String(a.n).localeCompare(String(b.n), 'ko');
     });
-    if (!list.length) pane.appendChild(el('p', 'at-hint', '명단이 없습니다.'));
-    pane.appendChild(tbl);
+  }
+  function jujuDateShort(d) {
+    d = String(d || '');
+    return d.length >= 10 ? Number(d.slice(5, 7)) + '.' + d.slice(8, 10) : d;
+  }
+  function mapJujuRows_(rows) {
+    return (rows || []).map(function (j) {
+      return {
+        n: String((j && (j.n != null ? j.n : j.name)) || '').trim(),
+        c: Number(j && (j.c != null ? j.c : j.count)) || 0,
+        date: String((j && (j.date || j.updated_at)) || '').slice(0, 10),
+        cohort: String((j && j.cohort) || '')
+      };
+    }).filter(function (j) { return j.n; });
+  }
+  /* 시트 새 버전(jujuList) 배포 전에는 Supabase 1~4기 누적 기록으로 같은 화면을 띄운다 */
+  function jujuFromSupabase_() {
+    return sbGet('chunsan_juju', '?select=name,count,updated_at').then(function (list) {
+      adminCache.juju = mapJujuRows_(list);
+      adminCache.jujuFallback = true;
+      paintAdminPane();
+    });
+  }
+
+  function paintJuju(pane) {
+    var source = adminCache.juju;
+    if (!source) return;
+    var sorted = jujuSorted(source);
+    var people = sorted.filter(function (m) { return (m.c || 0) > 0; });
+    var dist = {};
+    people.forEach(function (m) { var b = jujuBucket(m.c); dist[b] = (dist[b] || 0) + 1; });
+    var levels = Object.keys(dist).map(Number).sort(function (a, b) { return b - a; });
+    if (HALL.lv !== 'all' && levels.indexOf(Number(HALL.lv)) < 0) HALL.lv = 'all';
+
+    var hall = el('section', 'at-hall');
+    hall.id = 'atHall';
+
+    var top = el('div', 'at-hall-top');
+    var title = el('div', 'at-hall-title');
+    title.appendChild(el('span', 'at-hall-cup', '🏆'));
+    var tbox = el('div', 'at-hall-tbox');
+    tbox.appendChild(el('h3', null, '완주 명예의 전당'));
+    tbox.appendChild(el('p', 'at-hall-sub', '성경을 끝까지 완주한 분들'));
+    title.appendChild(tbox);
+    top.appendChild(title);
+    var total = el('div', 'at-hall-total');
+    total.appendChild(el('b', null, String(people.length)));
+    total.appendChild(el('span', null, '명'));
+    top.appendChild(total);
+    hall.appendChild(top);
+
+    if (adminCache.jujuFallback) {
+      hall.appendChild(el('p', 'at-hall-note', '※ 시트 새 버전 배포 전이라 1~4기 누적 기준으로 표시 중입니다'));
+    }
+
+    var chipWrap = el('div', 'at-hall-chips');
+    chipWrap.setAttribute('role', 'tablist');
+    var chipBtns = [];
+    var defs = [{ key: 'all', label: '전체', n: people.length }];
+    levels.forEach(function (lv) { defs.push({ key: String(lv), label: jujuLevelLabel(lv), n: dist[lv] }); });
+    defs.forEach(function (d) {
+      var b = el('button', 'at-hch' + (HALL.lv === d.key ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(document.createTextNode(d.label + ' '));
+      b.appendChild(el('i', null, String(d.n)));
+      b.setAttribute('aria-pressed', HALL.lv === d.key ? 'true' : 'false');
+      b.onclick = function () {
+        HALL.lv = d.key;
+        chipBtns.forEach(function (x) {
+          x.btn.classList.toggle('on', x.key === HALL.lv);
+          x.btn.setAttribute('aria-pressed', x.key === HALL.lv ? 'true' : 'false');
+        });
+        draw();
+      };
+      chipBtns.push({ key: d.key, btn: b });
+      chipWrap.appendChild(b);
+    });
+    hall.appendChild(chipWrap);
+
+    var tools = el('div', 'at-hall-tools');
+    var inp = el('input', 'at-hall-search');
+    inp.type = 'search';
+    inp.id = 'atHallSearch';
+    inp.placeholder = '이름 검색';
+    inp.setAttribute('aria-label', '명예의 전당 이름 검색');
+    inp.value = HALL.q;
+    var count = el('span', 'at-hall-count');
+    count.id = 'atHallCount';
+    tools.appendChild(inp);
+    tools.appendChild(count);
+    hall.appendChild(tools);
+
+    var grid = el('div', 'at-hall-grid');
+    grid.id = 'atHallGrid';
+    hall.appendChild(grid);
+    pane.appendChild(hall);
+
+    var manual = el('div', 'at-manual');
+    manual.appendChild(el('h4', 'at-h4', '누적 독수 직접 고치기'));
+    manual.appendChild(el('p', 'at-hint', '−/+ 로 고치거나 × 로 누적 기록에서 지웁니다. 위 칩 필터·검색에 맞춰 함께 좁혀집니다.'));
+    var tbl = el('div', 'at-table');
+    tbl.id = 'atJujuTable';
+    manual.appendChild(tbl);
+    var mcount = el('p', 'at-hint');
+    mcount.id = 'atJujuCount';
+    manual.appendChild(mcount);
+    pane.appendChild(manual);
+
+    function draw() {
+      var q = HALL.q.trim();
+      var shown = sorted.filter(function (m) {
+        if (HALL.lv !== 'all' && jujuBucket(m.c) !== Number(HALL.lv)) return false;
+        if (q && String(m.n).indexOf(q) < 0) return false;
+        return true;
+      });
+      var cards = shown.filter(function (m) { return (m.c || 0) > 0; });
+      count.textContent = cards.length + '명';
+
+      grid.innerHTML = '';
+      if (!cards.length) {
+        grid.appendChild(el('p', 'at-empty', q ? ('‘' + q + '’에 해당하는 분이 없습니다.')
+          : (HALL.lv !== 'all' ? '이 독수에 해당하는 분이 아직 없습니다.' : '아직 완주한 분이 없습니다.')));
+      }
+      cards.forEach(function (m) {
+        var card = el('div', 'at-hall-card lv' + jujuBucket(m.c));
+        card.title = m.n + ' · ' + (m.c || 0) + '독' + (m.date ? ' · 최근 완독 ' + m.date : '');
+        card.appendChild(el('span', 'at-hall-nm', m.n));
+        var sub = (m.c || 0) + '독';
+        if (m.date) sub += ' · ' + jujuDateShort(m.date);
+        card.appendChild(el('span', 'at-hall-sub2', sub));
+        grid.appendChild(card);
+      });
+
+      tbl.innerHTML = '';
+      shown.forEach(function (m) {
+        var row = el('div', 'at-trow');
+        row.title = (m.date ? '최근 완독 ' + m.date : '') + (m.cohort ? ' · ' + m.cohort : '');
+        row.appendChild(el('span', 'at-tname', m.n));
+        var ctrl = el('div', 'at-jctrl');
+        var minus = el('button', 'at-mini', '−');
+        var val = el('b', 'at-jval', (m.c || 0) + '독');
+        var plus = el('button', 'at-mini', '+');
+        minus.onclick = function () { adjust(m.n, Math.max(0, (m.c || 0) - 1)); };
+        plus.onclick = function () { adjust(m.n, (m.c || 0) + 1); };
+        ctrl.appendChild(minus); ctrl.appendChild(val); ctrl.appendChild(plus);
+        row.appendChild(ctrl);
+        var del = el('button', 'at-mini at-mini-del', '×');
+        del.title = '누적 기록에서 지우기';
+        del.onclick = function () { delJuju(m.n); };
+        row.appendChild(del);
+        tbl.appendChild(row);
+      });
+      if (!shown.length) tbl.appendChild(el('p', 'at-hint', '해당하는 이름이 없습니다.'));
+      mcount.textContent = '고치기 목록 ' + shown.length + '명 · 전체 ' + source.length + '명';
+    }
+
+    inp.addEventListener('input', function () { HALL.q = this.value; draw(); });
+    draw();
   }
 
   function adjust(name, count) {

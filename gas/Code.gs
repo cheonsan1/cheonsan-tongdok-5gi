@@ -117,6 +117,7 @@ function route_(action, p) {
   switch (action) {
     case 'ping': return ping_();
     case 'roster': return roster_();
+    case 'jujuList': return jujuList_();   // 누적완독기록 전체(명예의 전당) — roster 와 같이 공개 GET
     case 'me': return me_(p);
     case 'range': return range_(p);
     case 'notes': return notes_(p);
@@ -433,6 +434,30 @@ function check_(p, on) {
       juju: juju, credited: credited, completed: done >= total
     };
   });
+}
+
+/* 누적완독기록 탭 전체 → { ok, list: [{ n, c, date, cohort }] }
+ * 명예의 전당(관리자 「누적 독수」 탭)에서 1독~4독 이상 인원과 명단을 보여 줄 때 쓴다.
+ * roster 와 같은 수준의 공개 읽기(JSONP GET)이며 시트는 읽기만 한다. */
+function jujuList_() {
+  var s = sh_(SH.juju);
+  var last = s.getLastRow();
+  if (last < 2) return { ok: true, list: [] };
+  var v = s.getRange(2, 1, last - 1, 4).getValues();
+  var tz = Session.getScriptTimeZone();
+  var out = [];
+  for (var i = 0; i < v.length; i++) {
+    var n = String(v[i][0] == null ? '' : v[i][0]).trim();
+    if (!n) continue;
+    var d = v[i][2];
+    var date = d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd')
+      : String(d == null ? '' : d).trim();
+    out.push({
+      n: n, c: num_(v[i][1]), date: date,
+      cohort: String(v[i][3] == null ? '' : v[i][3]).trim()
+    });
+  }
+  return { ok: true, list: out };
 }
 
 function jujuOf_(name) {
