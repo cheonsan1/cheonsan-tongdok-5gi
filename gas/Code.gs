@@ -506,6 +506,74 @@ function colName_(n) {
   return s;
 }
 
+/* ───────────────────────── 출석표 가나다순 정렬 ─────────────────────────
+ * register_ 가 새 이름을 출석표 맨 아래 행에 붙인 뒤, 데이터 행(A2~EY마지막)을 이름
+ * 가나다순으로 다시 세운다. 사람과 함께 최근완독일(E)·1~150일차 출석(F~EY) 값이 통째로
+ * 옮겨지고, B~D 수식은 새 행 번호에 맞게 다시 쓴다.
+ * 비교는 공백을 뺀 이름으로 하고(localeCompare('ko')), 실제 셀 문자열은 그대로 둔다.
+ */
+function rosterCmp_(a, b) {
+  var ka = norm_(a), kb = norm_(b);
+  var c = ka.localeCompare(kb, 'ko');
+  if (c) return c;
+  return ka < kb ? -1 : (ka > kb ? 1 : 0);
+}
+
+/** 수식 안의 셀 주소 행 번호만 바꾼다: $A5 · F5:EY5 · $C5/150 에서 5만 (150의 15 같은 숫자는 건드리지 않음) */
+function renumberFormula_(f, srcRow, dstRow) {
+  var re = new RegExp('(\\$?[A-Za-z]{1,3}\\$?)' + srcRow + '(?![0-9])', 'g');
+  return String(f).replace(re, '$1' + dstRow);
+}
+
+function sortRosterRows_(s) {
+  s = s || sh_(SH.main);
+  var last = s.getLastRow();
+  if (last < 3) return 0;                      // 데이터가 0~1행이면 정리할 것이 없다
+  var total = totalDays_();
+  var lastCol = FIX_COLS + total;              // 5 + 150 = 155 (EY열)
+  var rg = s.getRange(2, 1, last - 1, lastCol);
+  var formulas = rg.getFormulas();
+  var values = rg.getValues();
+  var n = values.length;
+
+  // 수식은 B~D(2~4열)에만 있어야 한다. A열(이름)이나 E열 이후(출석 체크)에 수식이 있으면
+  // 통째로 옮기다 깨질 수 있으므로 손대지 않고 그대로 둔다.
+  for (var r0 = 0; r0 < n; r0++) {
+    if (formulas[r0][0]) return 0;
+    for (var c0 = FIX_COLS; c0 < lastCol; c0++) if (formulas[r0][c0]) return 0;
+  }
+
+  var order = [];
+  for (var i = 0; i < n; i++) {
+    var nm = String(values[i][0] == null ? '' : values[i][0]).trim();
+    order.push({ i: i, name: nm, blank: !nm });
+  }
+  order.sort(function (a, b) {
+    if (a.blank !== b.blank) return a.blank ? 1 : -1;   // 빈 이름 행은 맨 아래로
+    return rosterCmp_(a.name, b.name) || (a.i - b.i);
+  });
+
+  var moved = false;
+  for (var j = 0; j < n; j++) if (order[j].i !== j) { moved = true; break; }
+  if (!moved) return 0;
+
+  var outNames = [], outExtra = [], outForms = [];
+  for (var d = 0; d < n; d++) {
+    var si = order[d].i;
+    var srcRow = si + 2, dstRow = d + 2;
+    var fr = formulas[si];
+    outNames.push([values[si][0]]);
+    outExtra.push(values[si].slice(FIX_COLS - 1));       // E~EY(최근완독일·1~150일차) 값 — A~D 앞의 사람 데이터
+    var forms = [];
+    for (var k = 1; k <= 3; k++) forms.push(fr[k] ? renumberFormula_(fr[k], srcRow, dstRow) : '');
+    outForms.push(forms);                              // B·C·D
+  }
+  s.getRange(2, 1, n, 1).setValues(outNames);
+  s.getRange(2, FIX_COLS, n, lastCol - FIX_COLS + 1).setValues(outExtra);
+  s.getRange(2, 2, n, 3).setFormulas(outForms);
+  return n;
+}
+
 /* ───────────────────────── 관리자 ───────────────────────── */
 
 function hashPw_(pw) {
@@ -575,6 +643,8 @@ function register_(p) {
     s.getRange(r0, 4, toAppend.length, 1).setNumberFormat('0.0%');
     s.getRange(r0, 1, toAppend.length, FIX_COLS).setHorizontalAlignment('center').setFontSize(9);
   }
+  // 새 이름을 맨 아래에 붙였으니 출석표 데이터 행을 다시 이름 가나다순으로 세운다.
+  if (toAppend.length) sortRosterRows_(s);
   setConf_('마지막갱신', now_());
   return { ok: true, added: added, updated: updated, skipped: skipped, total: rosterRows_().length };
 }

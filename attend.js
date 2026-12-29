@@ -128,13 +128,30 @@
     return d ? d.label : '';
   }
 
+  /* ── 이름 가나다순 정렬 ───────────────────
+   * 성도 이름이 보이는 모든 목록은 이 비교로 가나다순을 유지한다.
+   * 공백은 무시하고 비교하되(‘박 재덕’ = ‘박재덕’) 화면에는 원래 문자열을 그대로 쓴다.
+   * 같은 이름이면 글자 코드 순으로 안정되게 정리한다(전미자A → 전미자B).
+   */
+  function cmpName_(a, b) {
+    var ka = normName_(a), kb = normName_(b);
+    var c = ka.localeCompare(kb, 'ko');
+    if (c) return c;
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  }
+  function sortRoster_(list) {
+    return (list || []).slice().sort(function (a, b) {
+      return cmpName_(a && a.n, b && b.n);
+    });
+  }
+
   /* ── 상태 읽기 ───────────────────────── */
   function refreshRoster() {
     return api('roster').then(function (r) {
       if (!r || !r.ok) throw new Error((r && r.error) || '명단을 불러오지 못했습니다');
       A.cohort = r.cohort || A.cohort;
       A.total = r.total || A.total;
-      A.roster = r.list || [];
+      A.roster = sortRoster_(r.list || []);
       A.rosterLoaded = true;
       A.rosterTs = Date.now();
       A.rosterFresh = Date.now();
@@ -165,7 +182,7 @@
     A.me = load(LS_ME, null);
     if (A.me && !A.me.name) A.me = null;
     var cached = load(LS_ROSTER, null);
-    if (cached && cached.list) { A.roster = cached.list; A.cohort = cached.cohort || A.cohort; A.rosterTs = cached.ts || 0; }
+    if (cached && cached.list) { A.roster = sortRoster_(cached.list); A.cohort = cached.cohort || A.cohort; A.rosterTs = cached.ts || 0; }
     A.view = A.me ? (A.me.token ? 'home' : 'pin') : 'pick';
     A.pinMode = null;
     render();
@@ -239,10 +256,10 @@
             : '명단을 불러오는 중입니다…')));
         return;
       }
-      var items = A.roster.filter(function (m) {
+      var items = sortRoster_(A.roster.filter(function (m) {
         if (q && m.n.indexOf(q) < 0) return false;
         return true;
-      });
+      }));
       if (!items.length) {
         listBox.appendChild(el('p', 'at-empty', '해당하는 이름이 없습니다. 관리자에게 명단 등록을 부탁해 주세요.'));
         return;
@@ -737,7 +754,7 @@
       var to = A.adminRange === 'week' ? Math.min(A.total, from + 5) : t.day;
       if (!t.day) { adminCache.today = { from: 0, to: 0, list: [] }; paintAdminPane(); return; }
       api('range', { from: from, to: to }).then(function (r) {
-        adminCache.today = { from: from, to: to, list: (r && r.list) || [] };
+        adminCache.today = { from: from, to: to, list: sortRoster_((r && r.list) || []) };
         paintAdminPane();
       }).catch(function () { paintAdminPane('명단을 불러오지 못했습니다'); });
     }
@@ -794,7 +811,7 @@
     if (!d) return;
     if (!d.from) { pane.appendChild(el('p', 'at-hint', '개강 전입니다.')); return; }
 
-    var list = d.list;
+    var list = sortRoster_(d.list);
     var done = list.filter(function (m) { return m.cnt > 0; });
     var miss = list.filter(function (m) { return m.cnt === 0; });
 
@@ -851,7 +868,7 @@
   function jujuLevelLabel(lv) { return lv >= 5 ? '5독 이상' : lv + '독'; }
   function jujuSorted(list) {
     return (list || []).slice().sort(function (a, b) {
-      return (b.c || 0) - (a.c || 0) || String(a.n).localeCompare(String(b.n), 'ko');
+      return (b.c || 0) - (a.c || 0) || cmpName_(a.n, b.n);
     });
   }
   function jujuDateShort(d) {
@@ -1175,7 +1192,9 @@
         if (!r || !r.ok) throw new Error((r && r.error) || '등록하지 못했습니다');
         toast('등록 완료 · 새로 ' + r.added + '명, 갱신 ' + r.updated + '명, 전체 ' + r.total + '명');
         ta.value = ''; prev.textContent = '';
-        return refreshRoster().then(function () { render(); });
+        // refreshRoster 가 A.roster 를 가나다순으로 정리하므로, 다시 그리면 새 이름이 맨 뒤가 아니라
+        // 제 가나다순 자리에 바로 들어간다.
+        return refreshRoster().then(function () { render(); loadAdminData(); });
       }).catch(function (e) { btn.disabled = false; toast(e.message); });
     };
 
@@ -1235,7 +1254,7 @@
 
     function drawPins(q) {
       plist.innerHTML = '';
-      var items = A.roster.filter(function (m) { return !q || m.n.indexOf(q) >= 0; });
+      var items = sortRoster_(A.roster.filter(function (m) { return !q || m.n.indexOf(q) >= 0; }));
       if (!items.length) {
         plist.appendChild(el('p', 'at-hint', A.roster.length ? '해당하는 이름이 없습니다.' : '등록된 이름이 없습니다.'));
         return;
