@@ -1,5 +1,5 @@
 /* 천산 성경통독 — 서비스 워커 (앱 껍데기 오프라인 캐시) */
-var CACHE = 'td5-shell-v23';
+var CACHE = 'td5-shell-v24';
 var SHELL = [
   './', './index.html', './app.css?v=16', './app.js?v=11', './attend.js?v=15', './manifest.webmanifest',
   './assets/symbol-cheonsan.png', './assets/logo-cheonsan-ko.png', './assets/wordmark-cheonsan-en.png',
